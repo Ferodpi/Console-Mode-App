@@ -111,3 +111,6 @@ def set_speaker(speaker):
 
 def launch_steam():
     subprocess.run(['cmd', '/c', 'start', 'steam://open/bigpicture'])
+
+def close_bigPicture():
+    subprocess.run(['cmd', '/c', 'start', 'steam steam://close/bigpicture'])

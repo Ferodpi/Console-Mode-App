@@ -2,15 +2,10 @@
 import json
 import os
 import sys
-
 # Third party Libraries (pip installs):
 import customtkinter as ctk # Creates GUI
 
-# Backend Import:
-if sys.platform == 'win32':
-    import Windows_backend as backend
-elif sys.platform == 'linux':
-    import Linux_backend as backend
+import backend
 
 # Set path to save settings:
 if getattr(sys, 'frozen', False):
@@ -21,14 +16,13 @@ SAVE_PATH = os.path.join(BASE_DIR, 'settings.json')
 
 # Functions:
 def apply():
-    """Applies the selected display and audio settings, saves preferences if requested, and optionally launches Steam."""
+    """Applies the selected display and audio settings, saves preferences if requested, and optionally launches Steam on Big Picture mode"""
     target_display = display_dropdown.get()
     target_speaker = speaker_dropdown.get()
-    current_display_label.configure(text=f'Current Display:\n{target_display}')
-    current_speaker_label.configure(text=f'Current Speaker:\n{target_speaker}')
-
     backend.set_display(display_map[target_display])
     backend.set_speaker(speaker_map[target_speaker])
+    current_display_label.configure(text=f'Current Display:\n{target_display}')
+    current_speaker_label.configure(text=f'Current Speaker:\n{target_speaker}')
     
     # Remember choices logic:
     if remember_var.get() == 'on':
@@ -48,12 +42,13 @@ def apply():
         backend.launch_steam()
 
 def revert():
-    """Restores the original system display and default audio endpoint."""
-    current_display_label.configure(text=f'Current Display:\n{current_display}')
-    current_speaker_label.configure(text=f'Current Speaker:\n{current_speaker}')
-
+    """Restores the original system display and default audio endpoint, and closes Big Picture"""
     backend.set_display(current_display_raw)
     backend.set_speaker(current_speaker_raw)
+    if steam_var.get() == 'on':
+        backend.close_bigPicture()
+    current_display_label.configure(text=f'Current Display:\n{current_display}')
+    current_speaker_label.configure(text=f'Current Speaker:\n{current_speaker}')
 
 # Create hardware lists:
 monitors = backend.get_displays() 
