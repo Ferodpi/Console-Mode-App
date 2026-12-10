@@ -16,7 +16,7 @@ if getattr(sys,'frozen', False):
     BASE_DIR = os.path.dirname(sys.executable)
 else:
     # Runs only as .py code
-    BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+    BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Dependencies path:
 MULTIMONITOR_PATH = os.path.join(BASE_DIR, 'MultiMonitorTool.exe')
@@ -113,4 +113,13 @@ def launch_steam():
     subprocess.run(['cmd', '/c', 'start', 'steam://open/bigpicture'])
 
 def close_bigPicture():
-    subprocess.run(['cmd', '/c', 'start', 'steam steam://close/bigpicture'])
+    # Skip if Steam isn't running, as to not open it by pressing 'Revert':
+    result = subprocess.run(
+        ['tasklist', '/FI', 'IMAGENAME eq steam.exe', '/NH'],
+        capture_output = True,
+        text = True,
+        creationflags = subprocess.CREATE_NO_WINDOW
+    )
+    if 'steam.exe' not in result.stdout.lower():
+        return
+    subprocess.run(['cmd', '/c', 'start', 'steam://close/bigpicture'])

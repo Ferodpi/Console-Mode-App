@@ -14,28 +14,24 @@ from .common import close_bigPicture as _close_bigPicture
 BIG_PICTURE_SCRIPT_NAME = 'console-mode-big-picture'
 BIG_PICTURE_SCRIPT_SECONDS = 180
 BIG_PICTURE_SCRIPT = '''
-function log(m) { print("BPDBG " + m); console.error("BPDBG " + m); }
-function describe(w) {
-    return "[" + w.resourceClass + "] '" + w.caption + "' en " + (w.output ? w.output.name : "NULL");
-}
-function tryMove(w) {
-    if (String(w.caption).indexOf("Big Picture") === -1) return;
-    var p = workspace.screenOrder[0];
-    log("candidata " + describe(w) + " | primario " + p.name);
-    if (w.output && w.output.name !== p.name) {
-        log("moviendo a " + p.name);
-        workspace.sendClientToScreen(w, p);
+var moves = 0;
+function moveToPrimary(win) {
+    if (!win || String(win.caption).indexOf("Big Picture") === -1) return;
+    var primary = workspace.screenOrder[0];
+    if (!primary || !win.output || moves >= 5) return;
+    if (win.output.name !== primary.name) {
+        moves++;
+        workspace.sendClientToScreen(win, primary);
     }
 }
-function watch(w) {
-    log("ventana " + describe(w));
-    tryMove(w);
-    w.captionChanged.connect(function () { log("caption cambio"); tryMove(w); });
-    w.outputChanged.connect(function () { log("output cambio"); tryMove(w); });
+function watch(win) {
+    moveToPrimary(win);
+    win.captionChanged.connect(function () { moveToPrimary(win); });
+    win.outputChanged.connect(function () { moveToPrimary(win); });
 }
-log("cargado");
 workspace.windowList().forEach(watch);
-workspace.windowAdded.connect(watch);'''
+workspace.windowAdded.connect(watch);
+'''
 mover_timer = None
 
 def get_displays():

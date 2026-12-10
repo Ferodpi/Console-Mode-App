@@ -2,9 +2,11 @@
 import json
 import os
 import sys
+
 # Third party Libraries (pip installs):
 import customtkinter as ctk # Creates GUI
 
+# Local modules:
 import backend
 
 # Set path to save settings:

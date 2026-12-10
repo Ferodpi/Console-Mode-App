@@ -10,18 +10,20 @@ display_models = {}
 def load_display_models():
     """Maps connectors to friendly monitor names"""
     global display_models
-
-    # Get friendly monitor names:
-    result = subprocess.run(
-        ['ddcutil', 'detect', '--brief'],
-        capture_output = True,
-        text = True,
-        check = True
-    )
+    display_models = {}
+    # Get friendly monitor names (ddcutil not required):
+    try: 
+        result = subprocess.run(
+            ['ddcutil', 'detect', '--brief'],
+            capture_output = True,
+            text = True,
+            check = True
+        )
+    except (FileNotFoundError, subprocess.CalledProcessError):
+        return
     monitor_info = result.stdout
 
     # Map connectors to monitor models:
-    display_models = {}
     for block in monitor_info.strip().split('\n\n'):
         connector = None
         model = None
@@ -124,6 +126,9 @@ def launch_steam():
 
 def close_bigPicture():
     """Closes Big Picture"""
+    # Skip if Steam isn't running, as to not open it by pressing 'Revert':
+    if subprocess.run(['pgrep', '-x', 'steam'], capture_output = True).returncode != 0:
+        return
     subprocess.Popen(
         ['steam', 'steam://close/bigpicture'],
         stdout = subprocess.DEVNULL,
