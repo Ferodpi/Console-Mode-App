@@ -1,8 +1,21 @@
 # Built-in Python libraries:
+import shutil
 import subprocess
 from collections import namedtuple
 
+# Local modules:
+from ..errors import DeviceUnavailableError
+
 Monitor = namedtuple('Monitor', ['name', 'width', 'height', 'is_primary'])
+
+# Command line tools the app can't work without, and how to get them (shown in the startup popup):
+REQUIRED_TOOLS = {
+    'pactl': 'switches the audio output. Install the "pulseaudio-utils" package (Ubuntu, Debian, Fedora, openSUSE) or "libpulse" (Arch). It works with PipeWire too.',
+}
+
+def find_missing_tools(tools):
+    """Returns 'tool: hint' lines for every tool in `tools` (a dict) that isn't installed"""
+    return [f'{tool}: {hint}' for tool, hint in tools.items() if shutil.which(tool) is None]
 
 # Store friendly monitor names:
 display_models = {}
@@ -111,11 +124,34 @@ def get_audio_devices():
 
     return speaker_options, speaker_map, current_speaker, current_speaker_raw
 
+def get_default_speaker():
+    """Returns the ID of the current default audio output"""
+    result = subprocess.run(
+        ['pactl', 'get-default-sink'],
+        capture_output = True,
+        text = True,
+        check = True
+    )
+    return result.stdout.strip()
+
 # Apply changes:
 def set_speaker(speaker):
     """Sets the default audio output"""
+    # Make sure the speaker is still there (unplugged Bluetooth/USB devices disappear from this list):
+    sinks = subprocess.run(
+        ['pactl', 'list', 'short', 'sinks'],
+        capture_output = True,
+        text = True,
+        check = True
+    )
+    available = [line.split('\t')[1] for line in sinks.stdout.splitlines() if len(line.split('\t')) > 1]
+    if speaker not in available:
+        raise DeviceUnavailableError(speaker)
+
     subprocess.run(
         ['pactl', 'set-default-sink', speaker],
+        capture_output = True, # Keeps the error text so the popup can show it
+        text = True,
         check = True
     )
 

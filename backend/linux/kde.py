@@ -6,6 +6,7 @@ import subprocess
 import threading
 
 # Local modules:
+from ..errors import DeviceUnavailableError
 from .common import Monitor, load_display_models
 from .common import launch_steam as _launch_steam
 from .common import close_bigPicture as _close_bigPicture
@@ -34,10 +35,13 @@ workspace.windowAdded.connect(watch);
 '''
 mover_timer = None
 
-def get_displays():
-    """Detects displays on KDE Wayland"""
+# Command line tools KDE needs on top of the common ones (shown in the startup popup if missing):
+REQUIRED_TOOLS = {
+    'kscreen-doctor': 'switches the primary display. It comes with KDE Plasma\'s screen settings: install the "kscreen" package (and "libkscreen" if your distro splits it).',
+}
 
-    # Get display info:
+def _read_outputs():
+    """Returns KDE's list of outputs (screens) as reported by kscreen-doctor"""
     result = subprocess.run(
         ['kscreen-doctor', '--json', '--outputs'],
         capture_output = True,
@@ -46,7 +50,13 @@ def get_displays():
     )
     decoder = json.JSONDecoder()
     data, end = decoder.raw_decode(result.stdout.lstrip())
-    outputs = data['outputs']
+    return data['outputs']
+
+def get_displays():
+    """Detects displays on KDE Wayland"""
+
+    # Get display info:
+    outputs = _read_outputs()
 
     # Get friendly monitor names:
     load_display_models()
@@ -62,11 +72,28 @@ def get_displays():
         ))
     return monitors
 
+def get_primary_display():
+    """Returns the name of the current primary display (e.g. 'DP-1'), or None if there isn't one"""
+    for output in _read_outputs():
+        if output.get('priority') == 1:
+            return output['name']
+    return None
+
 # Apply changes:
 def set_display(display_name):
     """Sets the primary display on KDE Wayland"""
+    # Make sure the screen is still connected and turned on:
+    available = [
+        output['name'] for output in _read_outputs()
+        if output.get('connected', True) and output.get('enabled', True)
+    ]
+    if display_name not in available:
+        raise DeviceUnavailableError(display_name)
+
     subprocess.run(
         ['kscreen-doctor', f'output.{display_name}.priority.1'],
+        capture_output = True, # Keeps the error text so the popup can show it
+        text = True,
         check = True
     )
 
@@ -81,37 +108,43 @@ def _kwin_call(path, interface, method, *args):
     )
     return result.stdout.strip()
  
-def arm_big_picture_mover():
-    """Loads a KWin script that sends the Big Picture window to the primary display"""
- 
+def _run_kwin_script(name, file_name, source):
+    """Saves `source` as a KWin script in ~/.cache/console_mode/, then loads and runs it under `name`"""
+
     # Save the script in a file that KWin can read:
     cache_home = os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.cache')
     script_dir = os.path.join(cache_home, 'console_mode')
     os.makedirs(script_dir, exist_ok = True)
-    script_path = os.path.join(script_dir, 'big_picture_mover.js')
+    script_path = os.path.join(script_dir, file_name)
     with open(script_path, 'w', encoding = 'utf-8') as f:
-        f.write(BIG_PICTURE_SCRIPT)
- 
-    # Remove any previous copy, then load and run the new one:
-    disarm_big_picture_mover()
+        f.write(source)
+
+    # Load and run it:
     output = _kwin_call(
         '/Scripting', 'org.kde.kwin.Scripting',
-        'loadScript', 'ss', script_path, BIG_PICTURE_SCRIPT_NAME
+        'loadScript', 'ss', script_path, name
     )
     script_id = int(output.split()[-1])
     if script_id < 0:
-        raise RuntimeError('KWin refused to load the Big Picture script')
+        raise RuntimeError(f'KWin refused to load the {name} script')
     _kwin_call(f'/Scripting/Script{script_id}', 'org.kde.kwin.Script', 'run')
+
+def _unload_kwin_script(name):
+    """Unloads a KWin script by name (does nothing if it isn't loaded)"""
+    try:
+        _kwin_call('/Scripting', 'org.kde.kwin.Scripting', 'unloadScript', 's', name)
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        pass
+
+def arm_big_picture_mover():
+    """Loads a KWin script that sends the Big Picture window to the primary display"""
+    # Remove any previous copy, then load and run the new one:
+    disarm_big_picture_mover()
+    _run_kwin_script(BIG_PICTURE_SCRIPT_NAME, 'big_picture_mover.js', BIG_PICTURE_SCRIPT)
  
 def disarm_big_picture_mover():
     """Unloads the Big Picture KWin script if it is loaded"""
-    try:
-        _kwin_call(
-            '/Scripting', 'org.kde.kwin.Scripting',
-            'unloadScript', 's', BIG_PICTURE_SCRIPT_NAME
-        )
-    except (subprocess.CalledProcessError, FileNotFoundError):
-        pass
+    _unload_kwin_script(BIG_PICTURE_SCRIPT_NAME)
  
 def launch_steam():
     """Launches Steam on Big Picture mode and moves it to the primary display"""
@@ -145,3 +178,77 @@ def close_bigPicture():
         mover_timer.cancel()
     disarm_big_picture_mover()
     _close_bigPicture()
+
+# Big Picture that was already open before Apply:
+RETURN_SCRIPT_NAME = 'console-mode-big-picture-return'
+RETURN_SCRIPT = '''
+var target = %s;
+var screens = workspace.screens;
+for (var i = 0; i < screens.length; i++) {
+    if (screens[i].name !== target) continue;
+    workspace.windowList().forEach(function (win) {
+        if (String(win.caption).indexOf("Big Picture") !== -1) workspace.sendClientToScreen(win, screens[i]);
+    });
+}
+'''
+
+def _busctl_json(*args):
+    """Calls a KWin D-Bus method and returns its answer parsed from busctl's JSON output"""
+    result = subprocess.run(
+        ['busctl', '--user', '--json=short', 'call', 'org.kde.KWin', *args],
+        capture_output = True,
+        text = True,
+        check = True
+    )
+    return json.loads(result.stdout)['data']
+
+def _variant(value):
+    """busctl wraps a{sv} values as {"type": ..., "data": ...}; returns the plain value"""
+    return value.get('data') if isinstance(value, dict) else value
+
+def _output_at(x, y):
+    """Returns the name of the screen that contains the point (x, y), in KDE's desktop coordinates"""
+    for output in _read_outputs():
+        if not output.get('enabled', True):
+            continue
+        scale = output.get('scale') or 1
+        width = output['size']['width'] / scale
+        height = output['size']['height'] / scale
+        if output.get('rotation') in (2, 8): # Rotated 90 or 270 degrees
+            width, height = height, width
+        left, top = output['pos']['x'], output['pos']['y']
+        if left <= x < left + width and top <= y < top + height:
+            return output['name']
+    return None
+
+def get_big_picture_display():
+    """Returns the screen Big Picture is on right now (e.g. 'HDMI-A-1'), or None if it isn't open.
+    Uses KWin's window search (the one KRunner uses) to find the window, then its position to find the screen"""
+    try:
+        matches = _busctl_json('/WindowsRunner', 'org.kde.krunner1', 'Match', 's', 'Big Picture')[0]
+        for match in matches:
+            match_id, caption = match[0], match[1]
+            if 'Big Picture' not in caption or '_' not in match_id:
+                continue
+            uuid = match_id.split('_', 1)[1] # IDs look like "0_{window-uuid}"
+            info = _busctl_json('/KWin', 'org.kde.KWin', 'getWindowInfo', 's', uuid)[0]
+            x = float(_variant(info['x'])) + float(_variant(info['width'])) / 2 # Center of the window
+            y = float(_variant(info['y'])) + float(_variant(info['height'])) / 2
+            return _output_at(x, y)
+    except (subprocess.CalledProcessError, FileNotFoundError, KeyError,
+            IndexError, TypeError, ValueError, json.JSONDecodeError) as error:
+        print(f'Could not check for Big Picture: {error}')
+    return None
+
+def move_big_picture(display_name):
+    """Sends the Big Picture window to `display_name` (used by Revert when Big Picture was already open before Apply)"""
+    global mover_timer
+
+    # Stop the Apply mover first, otherwise it would send Big Picture straight back to the primary display:
+    if mover_timer:
+        mover_timer.cancel()
+    disarm_big_picture_mover()
+
+    _unload_kwin_script(RETURN_SCRIPT_NAME)
+    _run_kwin_script(RETURN_SCRIPT_NAME, 'big_picture_return.js', RETURN_SCRIPT % json.dumps(display_name))
+    _unload_kwin_script(RETURN_SCRIPT_NAME) # It already did its job when it ran

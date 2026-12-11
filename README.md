@@ -2,35 +2,89 @@
 
 ![Console Mode Screenshot](Screenshots/Screenshot_1.png)
 
-A lightweight Windows utility that instantly switches your primary monitor, changes the default audio device, and optionally launches Steam Big Picture. Designed to make the transition from a desktop setup to couch gaming effortless.
+A lightweight utility for Windows and Linux (KDE Plasma) that instantly switches your primary monitor, changes the default audio device, and optionally launches Steam Big Picture. Designed to make the transition from a desktop setup to couch gaming effortless.
+
+## Supported systems
+
+| System | Status |
+|---|---|
+| Windows 10 / 11 | Supported |
+| Linux: KDE Plasma 6.3 or newer (Wayland) | Supported |
+
+Support for more desktops and sessions is listed in the [Roadmap](#roadmap).
 
 ## Requirements
 
-Supported operating systems:
-- Windows 10
-- Windows 11
-- Linux (Work In Progress)
-
-### Prebuilt release:
+### Windows
 
 This application relies on NirSoft's utilities to modify display and audio settings.
 - MultiMonitorTool: Handles display profile switching. [Download from NirSoft](https://www.nirsoft.net/utils/multi_monitor_tool.html).
 - SoundVolumeView: Manages audio device routing. [Download from NirSoft](https://www.nirsoft.net/utils/sound_volume_view.html).
 
-⚠️ **Both executables must be placed in the same folder as 'Console Mode.exe'**
+⚠️ **Both executables must be placed in the same folder as 'Console Mode.exe' (prebuilt release) or 'console_mode.py' (running from source).** If either one is missing, the app shows a popup at startup that names it and says where to put it, then closes.
 
-### If running from source:  
+Notes:
+- The audio switch sets the new device as default for every role, including communications (e.g. Discord and calls), not only media.
+
+#### If running from source:
 - Python 3.13 (or newer)
-- customtkinter
-- screeninfo
-- pycaw
-- comtypes
-- wmi
+
+```
+pip install -r requirements.txt
+python console_mode.py
+```
+
+To check which displays the app detects, without opening the interface:
+
+```
+python -m backend
+```
+
+### Linux (KDE Plasma 6.3 or newer, Wayland)
+
+The app relies on KWin features that are only available in recent Plasma 6 releases. Plasma 5 and older Plasma 6 versions are not supported. On a desktop or session that is not supported yet (e.g. KDE on X11, or GNOME), the app shows a popup at startup saying what it detected and what is supported, then closes. The same happens on an operating system other than Windows or Linux.
+
+It uses these system tools. If a required one is missing, the app shows a popup at startup that names it and the package to install, then closes. You can also check which ones you are missing with:
+
+```
+command -v kscreen-doctor pactl steam busctl pgrep ddcutil
+```
+
+Every command that is not installed prints nothing.
+
+| Tool | Used for | Required |
+|---|---|---|
+| `kscreen-doctor` | Listing monitors and setting the primary display (comes with KDE Plasma) | Yes |
+| `pactl` | Listing audio devices and setting the default one (PulseAudio / PipeWire) | Yes |
+| `steam` | Opening and closing Big Picture. Steam must be installed natively, so the `steam` command is available (the Flatpak version has not been tested). If it is missing, 'Apply' still switches the display and audio and shows a warning | Only for the Steam option |
+| `pgrep` | Checking whether Steam is running, so 'Revert' never starts it (part of procps) | Only for the Steam option |
+| `busctl` | Moving the Big Picture window to the primary display, and back on 'Revert' (part of systemd). Without it Big Picture still opens, but may appear on another monitor | No |
+| `ddcutil` | Friendly monitor names. Without it the app falls back to "Display 1", "Display 2"... | No |
+
+Notes:
+- On KDE, Steam does not always open Big Picture on the primary display, so the app loads a temporary KWin script through D-Bus that moves the Big Picture window there. The script is unloaded after 3 minutes, on 'Revert', or when the app is closed, whichever comes first. While it is loaded, a Big Picture window that ends up on another monitor is sent back to the primary one. If Big Picture was already open before 'Apply', the app finds it through KWin's window search and remembers its screen, and 'Revert' runs a second one-shot script that sends it back there. Nothing is installed: the only files left behind are the scripts themselves, in `~/.cache/console_mode/`.
+- `ddcutil` needs the `i2c-dev` kernel module loaded and permission to access `/dev/i2c-*`. On many distributions this is already set up, on others it needs a udev rules package or adding your user to the `i2c` group.
+
+#### Running from source:
+- Python 3.13 (or newer)
+- tkinter (usually a separate system package, e.g. `python3-tk`)
+
+```
+pip install -r requirements.txt
+python console_mode.py
+```
+
+To check which displays the app detects, without opening the interface:
+
+```
+python -m backend
+```
 
 ## Usage
 - Launch the app and select your target gaming display and audio output.
-- Toggle whether to remember your choices or auto-launch Steam.
-- Click 'Apply' to switch hardware, then 'Revert' to restore your previous desktop setup.
+- Toggle whether to remember your choices or auto-launch Steam. With 'Remember choices' on, 'Apply' saves your selection to `settings.json` next to the app; with it off, 'Apply' deletes that file.
+- Click 'Apply' to switch hardware, then 'Revert' to go back to the setup you had before your first 'Apply', including where Big Picture was if it was already open. 'Revert' is greyed out when there is nothing to undo, and it forgets everything when you close the app: after reopening it, pick your usual setup and click 'Apply' instead.
+- If a display or audio device can't be switched (for example it was unplugged or renamed after the app opened), a popup tells you which one failed and why. Reopen the app to refresh the device lists.
 
 ## Features
 
@@ -39,5 +93,18 @@ This application relies on NirSoft's utilities to modify display and audio setti
 - Switches the primary display.
 - Changes the default audio device.
 - Saves user preferences.
-- Optionally launches Steam Big Picture.
-- Restores the previous display and audio configuration with a single click.
+- Optionally launches Steam Big Picture on the selected display.
+- Restores the display and audio configuration from before the first 'Apply' with a single click, even after several 'Apply' in a row.
+- 'Revert' also takes care of Big Picture: if 'Apply' opened it, 'Revert' closes it (only Big Picture, not Steam); if it was already open, 'Revert' moves it back to the screen it was on.
+- Clear popups instead of crashes: unsupported systems, missing tools and devices that can no longer be reached are all explained in plain language.
+
+## Roadmap
+
+Planned work, roughly in this order. The goal is to support the desktops and sessions used by the main gaming distributions: Ubuntu, CachyOS, Linux Mint, Fedora, openSUSE, Bazzite and Nobara.
+
+1. **Standalone Windows version**: switch the display and audio through Windows' own APIs instead of NirSoft's tools, so the app works with no extra downloads.
+2. **X11 and Cinnamon support**: Cinnamon is the desktop of Linux Mint and still runs on X11 by default.
+3. **GNOME support**: the default desktop of Ubuntu and Fedora Workstation.
+4. **Microphone support**: switch the default input device alongside the output.
+5. **Saved profiles**: create, save and switch between named profiles that combine a display, an audio output and a microphone (e.g. Profile 1: Monitor 2, Audio output 1, Mic 2).
+6. **Gamepad support**: navigate and use the app with a controller, so the whole switch can be done from the couch.

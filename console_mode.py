@@ -2,6 +2,7 @@
 import ctypes
 import json
 import os
+import subprocess
 import sys
 import tkinter as tk
 
@@ -10,7 +11,14 @@ import customtkinter as ctk # Creates GUI
 from PIL import Image # Loads and recolors the icons (pip install pillow)
 
 # Local modules:
-import backend
+# The backend refuses to load on systems it doesn't support yet (e.g. GNOME, or KDE on X11).
+# Instead of crashing, keep the reason and show it in a popup further down:
+try:
+    import backend
+    BACKEND_ERROR = None
+except NotImplementedError as error:
+    backend = None
+    BACKEND_ERROR = str(error)
 
 # Set path to save settings:
 if getattr(sys, 'frozen', False):
@@ -49,10 +57,19 @@ def apply():
     """Applies the selected display and audio settings, saves preferences if requested, and optionally launches Steam on Big Picture mode"""
     target_display = display_dropdown.get()
     target_speaker = speaker_dropdown.get()
-    backend.set_display(display_map[target_display])
-    backend.set_speaker(speaker_map[target_speaker])
-    current_display_label.configure(text=target_display)
-    current_speaker_label.configure(text=target_speaker)
+    problems = []
+
+    # Read what the system is using right now, before anything changes (this is what Revert will go back to):
+    display_before = read_current(backend.get_primary_display)
+    speaker_before = read_current(backend.get_default_speaker)
+    big_picture_before = read_current(backend.get_big_picture_display) if steam_var.get() == 'on' else None
+
+    if switch_device('display', target_display, backend.set_display, display_map[target_display], problems):
+        current_display_label.configure(text=target_display)
+        remember_for_revert('display', display_before, display_map[target_display])
+    if switch_device('audio device', target_speaker, backend.set_speaker, speaker_map[target_speaker], problems):
+        current_speaker_label.configure(text=target_speaker)
+        remember_for_revert('speaker', speaker_before, speaker_map[target_speaker])
 
     # Remember choices logic:
     if remember_var.get() == 'on':
@@ -69,16 +86,105 @@ def apply():
             os.remove(SAVE_PATH)
 
     if steam_var.get() == 'on':
-        backend.launch_steam()
+        if run_steam_step(backend.launch_steam, "Steam wasn't found, so Big Picture couldn't be opened. Install Steam or turn off the Steam Big Picture option.", problems):
+            # Only the first Apply decides what Revert does with Big Picture:
+            if 'opened_big_picture' not in revert_state and 'big_picture_display' not in revert_state:
+                if big_picture_before:
+                    revert_state['big_picture_display'] = big_picture_before # It was already open: Revert moves it back there
+                else:
+                    revert_state['opened_big_picture'] = True # Apply opened it: Revert closes it
+
+    update_revert_button()
+    report_problems("Couldn't apply everything", problems)
 
 def revert():
-    """Restores the original system display and default audio endpoint, and closes Big Picture"""
-    backend.set_display(current_display_raw)
-    backend.set_speaker(current_speaker_raw)
-    if steam_var.get() == 'on':
-        backend.close_bigPicture()
-    current_display_label.configure(text=current_display)
-    current_speaker_label.configure(text=current_speaker)
+    """Puts back the display and speaker from before the first Apply. Closes Big Picture if Apply opened it, or moves it back to its screen if it was already open"""
+    problems = []
+    if 'display' in revert_state:
+        display_id = revert_state['display']
+        name = friendly_name(display_map, display_id)
+        if switch_device('display', name, backend.set_display, display_id, problems):
+            current_display_label.configure(text=name)
+            del revert_state['display']
+    if 'speaker' in revert_state:
+        speaker_id = revert_state['speaker']
+        name = friendly_name(speaker_map, speaker_id)
+        if switch_device('audio device', name, backend.set_speaker, speaker_id, problems):
+            current_speaker_label.configure(text=name)
+            del revert_state['speaker']
+    if revert_state.get('opened_big_picture'):
+        run_steam_step(backend.close_bigPicture, "Big Picture couldn't be closed because a tool to talk to Steam is missing.", problems)
+        del revert_state['opened_big_picture'] # Don't keep retrying: Steam may have been closed by hand
+    elif 'big_picture_display' in revert_state:
+        try:
+            backend.move_big_picture(revert_state['big_picture_display'])
+        except Exception as error:
+            problems.append(f"Big Picture couldn't be moved back to its screen: {error}")
+        del revert_state['big_picture_display'] # Don't keep retrying: it may have been closed or moved by hand
+
+    update_revert_button() # Anything that failed stays saved, so Revert can be tried again
+    report_problems("Couldn't revert everything", problems)
+
+# Revert memory (kept only while the app is open; closing the app forgets it):
+def read_current(get_function):
+    """Asks the system what it is using right now; returns None if it can't tell"""
+    try:
+        return get_function()
+    except Exception:
+        return None
+
+def remember_for_revert(kind, before, after):
+    """Saves the setup from before the FIRST Apply only, so several Applies in a row still revert to the original setup"""
+    if kind in revert_state or before is None or before == after:
+        return # Already saved, unknown, or nothing actually changed
+    revert_state[kind] = before
+
+def friendly_name(device_map, device_id):
+    """Turns a device ID back into the name shown in the dropdown (or the ID itself if it isn't in the list)"""
+    return next((name for name, value in device_map.items() if value == device_id), device_id)
+
+def update_revert_button():
+    """Revert is only clickable when there's something to undo"""
+    color = COLORS['text_muted'] if revert_state else COLORS['text_dim']
+    revert_btn.configure(
+        state='normal' if revert_state else 'disabled',
+        image=load_icon('revert', 18, color)
+    )
+
+# Error handling for Apply/Revert:
+def switch_device(kind, friendly_name, set_function, device_id, problems):
+    """Runs one switch (display or audio). Returns True if it worked, otherwise adds a plain-language reason to `problems`"""
+    try:
+        set_function(device_id)
+        return True
+    except backend.DeviceUnavailableError:
+        problems.append(
+            f'The {kind} "{friendly_name}" is no longer available. '
+            'It may have been unplugged, turned off or renamed. Reopen Console Mode to refresh the list.'
+        )
+    except FileNotFoundError as error:
+        missing = os.path.basename(error.filename or str(error))
+        problems.append(f"The {kind} couldn't be switched because {missing} is missing. Reopen Console Mode to see how to install it.")
+    except subprocess.CalledProcessError as error:
+        details = (error.stderr or '').strip() if isinstance(error.stderr, str) else ''
+        problems.append(f"The {kind} couldn't be switched (the system command failed{': ' + details if details else ''}).")
+    except Exception as error: # Anything unexpected still gets a popup instead of a silent failure
+        problems.append(f"The {kind} couldn't be switched: {error}")
+    return False
+
+def run_steam_step(step, message_if_missing, problems):
+    """Runs a Steam action; a missing Steam only adds a warning, it never blocks the display/audio switch. Returns True if it ran"""
+    try:
+        step()
+        return True
+    except FileNotFoundError:
+        problems.append(message_if_missing)
+        return False
+
+def report_problems(title, problems):
+    """Shows every problem from Apply/Revert in one popup (nothing happens if the list is empty)"""
+    if problems:
+        show_error_window('\n\n'.join(problems), title=title, parent=app)
 
 # UI helpers:
 def load_icon(name, size, color=None):
@@ -93,17 +199,17 @@ def load_icon(name, size, color=None):
         image = painted
     return ctk.CTkImage(light_image=image, dark_image=image, size=(size, size))
 
-def set_window_icon():
-    """Shows the app icon in the title bar and taskbar"""
+def set_window_icon(window):
+    """Shows the app icon in the title bar and taskbar of `window`"""
     ico_path = os.path.join(ASSETS_DIR, 'icon.ico')
     png_path = os.path.join(ASSETS_DIR, 'icon.png')
     try:
         if sys.platform.startswith('win') and os.path.exists(ico_path):
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('ConsoleMode') # Own taskbar icon instead of Python's
-            app.iconbitmap(ico_path)
+            window.iconbitmap(ico_path)
         elif os.path.exists(png_path):
-            app.icon_image = tk.PhotoImage(file=png_path) # Keep a reference so Python doesn't delete the image
-            app.iconphoto(True, app.icon_image)
+            window.icon_image = tk.PhotoImage(file=png_path) # Keep a reference so Python doesn't delete the image
+            window.iconphoto(True, window.icon_image)
     except (tk.TclError, OSError, AttributeError):
         pass # A missing icon should never stop the app from opening
 
@@ -113,6 +219,8 @@ def add_hover_border(widget, frame=None):
     rest_color = frame.cget('border_color')
 
     def on_enter(_event):
+        if widget.cget('state') == 'disabled':
+            return # No orange border on a greyed-out button
         frame.configure(border_color=COLORS['accent'])
 
     def on_leave(event):
@@ -206,7 +314,7 @@ def create_button(parent, text, icon_name, text_color, command, width):
         parent, text=text, image=load_icon(icon_name, 18, text_color), compound='left',
         command=command, width=width, height=42, corner_radius=10, font=FONTS['button'],
         fg_color=COLORS['field'], hover_color=COLORS['field_hover'], text_color=text_color,
-        border_width=1, border_color=COLORS['field_border']
+        border_width=1, border_color=COLORS['field_border'], text_color_disabled=COLORS['text_dim']
     )
     add_hover_border(button)
     return button
@@ -218,14 +326,86 @@ def fit_window_to_content():
     height = round(app.winfo_reqheight() / scaling)
     app.geometry(f'{WINDOW_WIDTH}x{height}')
 
+def show_error_window(message, title="Can't start Console Mode", parent=None):
+    """Small dark window with a title, a message and an OK button that closes it.
+    Without `parent` it is a standalone window (used before the app opens); with `parent` it sits on top of the app and blocks it until closed"""
+    if parent is None:
+        window = ctk.CTk(fg_color=COLORS['window'])
+    else:
+        window = ctk.CTkToplevel(parent, fg_color=COLORS['window'])
+        window.transient(parent) # Stays on top of the main window
+    window.title('Console Mode')
+    window.resizable(False, False)
+    set_window_icon(window)
+
+    content = ctk.CTkFrame(window, fg_color='transparent')
+    content.pack(fill='both', expand=True, padx=24, pady=22)
+
+    title_label = ctk.CTkLabel(content, text=title, font=ctk.CTkFont(size=18, weight='bold'), text_color=COLORS['text'], anchor='w')
+    title_label.pack(fill='x')
+    body = ctk.CTkLabel(content, text=message, font=ctk.CTkFont(size=13), text_color=COLORS['text_muted'], wraplength=420, justify='left', anchor='w')
+    body.pack(fill='x', pady=(10, 18))
+
+    ok_button = ctk.CTkButton(
+        content, text='OK', command=window.destroy, width=120, height=38, corner_radius=10,
+        font=ctk.CTkFont(size=14, weight='bold'),
+        fg_color=COLORS['field'], hover_color=COLORS['field_hover'], text_color=COLORS['accent'],
+        border_width=1, border_color=COLORS['field_border']
+    )
+    ok_button.pack(side='right')
+    add_hover_border(ok_button)
+
+    window.bind('<Return>', lambda _event: window.destroy())
+    window.bind('<Escape>', lambda _event: window.destroy())
+    if parent is None:
+        window.mainloop()
+    else:
+        # Center it over the app and wait until it's closed:
+        window.update_idletasks()
+        x = parent.winfo_rootx() + (parent.winfo_width() - window.winfo_width()) // 2
+        y = parent.winfo_rooty() + (parent.winfo_height() - window.winfo_height()) // 3
+        window.geometry(f'+{max(x, 0)}+{max(y, 0)}')
+        window.after(10, window.grab_set) # Blocks clicks on the main window while the popup is open
+        window.focus_force()
+        parent.wait_window(window)
+
+def exit_with_error(message, title="Can't start Console Mode"):
+    """Shows `message` in the terminal and in a popup, then closes the app"""
+    print(f'{title}\n\n{message}', file=sys.stderr) # Also visible in the terminal, in case no window can open
+    try:
+        show_error_window(message, title)
+    except tk.TclError:
+        pass # No screen available (e.g. over SSH), the terminal message is enough
+    sys.exit(1)
+
+# System skin:
+ctk.set_appearance_mode('dark')
+ctk.set_default_color_theme('blue')
+
+# Stop here with a popup if this system isn't supported yet:
+if BACKEND_ERROR:
+    exit_with_error(BACKEND_ERROR)
+
+# Stop here with a popup if a required tool is missing:
+missing_tools = backend.check_dependencies()
+if missing_tools:
+    exit_with_error(
+        'Console Mode needs these tools, but they aren\'t installed:\n\n'
+        + '\n\n'.join(f'• {line}' for line in missing_tools)
+        + '\n\nInstall them, then open Console Mode again.',
+        title='Missing tools'
+    )
+
 # Create hardware lists:
-monitors = backend.get_displays()
+try:
+    monitors = backend.get_displays()
+except Exception as error:
+    exit_with_error(f"Console Mode couldn't read your displays.\n\nDetails: {error}")
 
 # Build display options and mappings:
 monitor_options = []
 display_map = {}
 current_display = 'Unknown'
-current_display_raw = 'Unknown'
 
 for index, m in enumerate(monitors, start=1):
     display_name = backend.get_display_name(m, index)
@@ -237,20 +417,18 @@ for index, m in enumerate(monitors, start=1):
 
     if m.is_primary:
         current_display = display_entry
-        current_display_raw = m.name
 
 # Get audio devices:
-speaker_options, speaker_map, current_speaker, current_speaker_raw = backend.get_audio_devices()
-
-# System skin:
-ctk.set_appearance_mode('dark')
-ctk.set_default_color_theme('blue')
+try:
+    speaker_options, speaker_map, current_speaker, _ = backend.get_audio_devices()
+except Exception as error:
+    exit_with_error(f"Console Mode couldn't read your audio devices.\n\nDetails: {error}")
 
 # Main window:
 app = ctk.CTk(fg_color=COLORS['window'])
 app.title('Console Mode')
 app.resizable(False, False)
-set_window_icon()
+set_window_icon(app)
 
 # Fonts (they can only be created after the window exists):
 FONTS = {
@@ -309,6 +487,8 @@ button_frame.pack(fill='x', pady=(14, 0))
 
 revert_btn = create_button(button_frame, 'Revert', 'revert', COLORS['text_muted'], revert, width=140)
 revert_btn.pack(side='left')
+revert_state = {} # What Revert will restore, only while the app is open (empty = nothing to undo)
+update_revert_button()
 apply_btn = create_button(button_frame, 'Apply', 'check', COLORS['accent'], apply, width=180)
 apply_btn.pack(side='right')
 

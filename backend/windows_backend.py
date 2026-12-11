@@ -10,6 +10,9 @@ import wmi
 from screeninfo import get_monitors
 from pycaw.pycaw import AudioUtilities
 
+# Local modules:
+from .errors import DeviceUnavailableError
+
 # Set path to dependencies:
 if getattr(sys,'frozen', False):
     # Runs only if compiled as an .exe file
@@ -21,6 +24,15 @@ else:
 # Dependencies path:
 MULTIMONITOR_PATH = os.path.join(BASE_DIR, 'MultiMonitorTool.exe')
 SOUNDVOLUMEVIEW_PATH = os.path.join(BASE_DIR, 'SoundVolumeView.exe')
+
+def check_dependencies():
+    """Returns a 'tool: how to get it' line for every NirSoft tool missing next to the app (empty list = all good)"""
+    missing = []
+    for path, job in ((MULTIMONITOR_PATH, 'switches the primary display'), (SOUNDVOLUMEVIEW_PATH, 'switches the audio output')):
+        if not os.path.exists(path):
+            name = os.path.basename(path)
+            missing.append(f'{name}: {job}. Download it for free from nirsoft.net and put {name} in {BASE_DIR}')
+    return missing
 
 # Windows API structures:
 class DISPLAY_DEVICE(ctypes.Structure):
@@ -77,6 +89,13 @@ def get_display_name(monitor, index):
     except IndexError:
         return f'Display {index}'
     
+def get_primary_display():
+    """Returns the name of the current primary display (e.g. '\\\\.\\DISPLAY1'), or None if there isn't one"""
+    for monitor in get_monitors():
+        if monitor.is_primary:
+            return monitor.name
+    return None
+
 # Speaker functions:
 def get_audio_devices():
     """Returns the active playback devices, a name-to-ID map and the current default device"""
@@ -109,16 +128,31 @@ def get_audio_devices():
     current_speaker = next(name for name, id in speaker_map.items() if id == current_speaker_raw)
     return speaker_options, speaker_map, current_speaker, current_speaker_raw
 
+def get_default_speaker():
+    """Returns the ID of the current default playback device"""
+    enumerator = AudioUtilities.GetDeviceEnumerator()
+    return enumerator.GetDefaultAudioEndpoint(0, 1).GetId() # Playback device, console role
+
 # Button functions:
 def set_display(display):
     """Sets the given monitor as the primary display"""
-    if os.path.exists(MULTIMONITOR_PATH):
-        subprocess.run([MULTIMONITOR_PATH, '/SetPrimary', display])
+    # Make sure the monitor is still connected:
+    if display not in [monitor.name for monitor in get_monitors()]:
+        raise DeviceUnavailableError(display)
+    if not os.path.exists(MULTIMONITOR_PATH):
+        raise FileNotFoundError(MULTIMONITOR_PATH)
+    subprocess.run([MULTIMONITOR_PATH, '/SetPrimary', display], check=True)
 
 def set_speaker(speaker):
     """Sets the given audio device as the default playback device"""
-    if os.path.exists(SOUNDVOLUMEVIEW_PATH):
-        subprocess.run([SOUNDVOLUMEVIEW_PATH, '/SetDefault', speaker, 'all'])
+    # Make sure the device is still plugged in and active:
+    enumerator = AudioUtilities.GetDeviceEnumerator()
+    devices = enumerator.EnumAudioEndpoints(0, 1) # Playback devices that are active
+    if speaker not in [devices.Item(i).GetId() for i in range(devices.GetCount())]:
+        raise DeviceUnavailableError(speaker)
+    if not os.path.exists(SOUNDVOLUMEVIEW_PATH):
+        raise FileNotFoundError(SOUNDVOLUMEVIEW_PATH)
+    subprocess.run([SOUNDVOLUMEVIEW_PATH, '/SetDefault', speaker, 'all'], check=True)
 
 def launch_steam():
     """Opens Steam Big Picture (Steam starts if it isn't running)"""
@@ -136,3 +170,58 @@ def close_bigPicture():
     if 'steam.exe' not in result.stdout.lower():
         return
     subprocess.run(['cmd', '/c', 'start', 'steam://close/bigpicture'])
+
+# Big Picture that was already open before Apply:
+def _find_big_picture_window():
+    """Returns the handle of the visible Steam Big Picture window, or None"""
+    user32 = ctypes.windll.user32
+    found = []
+
+    @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+    def check(hwnd, _):
+        handle = ctypes.c_void_p(hwnd) # Keeps 64-bit handles intact
+        if user32.IsWindowVisible(handle):
+            length = user32.GetWindowTextLengthW(handle)
+            title = ctypes.create_unicode_buffer(length + 1)
+            user32.GetWindowTextW(handle, title, length + 1)
+            if 'Big Picture' in title.value:
+                found.append(hwnd)
+                return False # Stop searching
+        return True
+
+    user32.EnumWindows(check, 0)
+    return found[0] if found else None
+
+class MONITORINFOEX(ctypes.Structure):
+    _fields_ = [
+        ('cbSize', ctypes.c_uint32),
+        ('rcMonitor', ctypes.c_long * 4), # left, top, right, bottom
+        ('rcWork', ctypes.c_long * 4),
+        ('dwFlags', ctypes.c_uint32),
+        ('szDevice', ctypes.c_wchar * 32)
+    ]
+
+def get_big_picture_display():
+    """Returns the monitor Big Picture is on right now (e.g. '\\\\.\\DISPLAY2'), or None if it isn't open"""
+    hwnd = _find_big_picture_window()
+    if not hwnd:
+        return None
+    MONITOR_DEFAULTTONEAREST = 2
+    monitor = ctypes.windll.user32.MonitorFromWindow(ctypes.c_void_p(hwnd), MONITOR_DEFAULTTONEAREST)
+    info = MONITORINFOEX()
+    info.cbSize = ctypes.sizeof(info)
+    if not ctypes.windll.user32.GetMonitorInfoW(ctypes.c_void_p(monitor), ctypes.byref(info)):
+        return None
+    return info.szDevice
+
+def move_big_picture(display_name):
+    """Moves the Big Picture window to `display_name` and makes it fill that monitor"""
+    hwnd = _find_big_picture_window()
+    target = next((m for m in get_monitors() if m.name == display_name), None)
+    if not hwnd or target is None:
+        return
+    SWP_NOZORDER, SWP_NOACTIVATE = 0x0004, 0x0010
+    ctypes.windll.user32.SetWindowPos(
+        ctypes.c_void_p(hwnd), None, target.x, target.y, target.width, target.height,
+        SWP_NOZORDER | SWP_NOACTIVATE
+    )
