@@ -39,6 +39,7 @@ system_wmi = wmi.WMI(namespace='root\\WMI') # Connects to Windows monitor hardwa
 # Monitor functions:
 @lru_cache(maxsize=1)
 def _get_wmi_names():
+    """Returns a dictionary of monitor friendly names from WMI, keyed by hardware ID"""
     wmi_names = {}
     for w in system_wmi.WmiMonitorID():
         clean_name = ''.join([chr(c) for c in w.UserFriendlyName if c != 0])
@@ -47,6 +48,7 @@ def _get_wmi_names():
     return wmi_names
 
 def get_displays():
+    """Returns the list of connected monitors"""
     return get_monitors()
 
 def get_display_label(monitor, index):
@@ -54,6 +56,7 @@ def get_display_label(monitor, index):
     return f'Display {index}'
 
 def get_display_device(monitor):
+    """Returns the Windows display device info (DISPLAY_DEVICE) of a monitor"""
     device = DISPLAY_DEVICE()
     device.cb = ctypes.sizeof(device)
     ctypes.windll.user32.EnumDisplayDevicesW(
@@ -65,6 +68,7 @@ def get_display_device(monitor):
     return device
 
 def get_display_name(monitor, index):
+    """Returns the friendly name of a monitor, with 'Display N' as fallback"""
     device = get_display_device(monitor)
     wmi_names = _get_wmi_names()
     try:
@@ -75,6 +79,7 @@ def get_display_name(monitor, index):
     
 # Speaker functions:
 def get_audio_devices():
+    """Returns the active playback devices, a name-to-ID map and the current default device"""
     enumerator = AudioUtilities.GetDeviceEnumerator()
     AUDIO_RENDER = 0
     AUDIO_ACTIVE = 1
@@ -106,17 +111,21 @@ def get_audio_devices():
 
 # Button functions:
 def set_display(display):
+    """Sets the given monitor as the primary display"""
     if os.path.exists(MULTIMONITOR_PATH):
         subprocess.run([MULTIMONITOR_PATH, '/SetPrimary', display])
 
 def set_speaker(speaker):
+    """Sets the given audio device as the default playback device"""
     if os.path.exists(SOUNDVOLUMEVIEW_PATH):
         subprocess.run([SOUNDVOLUMEVIEW_PATH, '/SetDefault', speaker, 'all'])
 
 def launch_steam():
+    """Opens Steam Big Picture (Steam starts if it isn't running)"""
     subprocess.run(['cmd', '/c', 'start', 'steam://open/bigpicture'])
 
 def close_bigPicture():
+    """Closes Steam Big Picture, only if Steam is already running"""
     # Skip if Steam isn't running, as to not open it by pressing 'Revert':
     result = subprocess.run(
         ['tasklist', '/FI', 'IMAGENAME eq steam.exe', '/NH'],
