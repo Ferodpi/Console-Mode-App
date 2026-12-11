@@ -41,6 +41,10 @@ def get_display_name(monitor, index):
     """Returns a friendly monitor name or a fallback"""
     return display_models.get(monitor.name, f'Display {index}')
 
+def get_display_label(monitor, index):
+    """Returns the label that identifies a monitor in the UI"""
+    return monitor.name
+
 def get_audio_devices():
     """Returns available audio outputs and the current default"""
     result = subprocess.run(

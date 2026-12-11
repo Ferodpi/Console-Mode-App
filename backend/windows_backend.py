@@ -49,6 +49,10 @@ def _get_wmi_names():
 def get_displays():
     return get_monitors()
 
+def get_display_label(monitor, index):
+    """Returns the label that identifies a monitor in the UI"""
+    return f'Display {index}'
+
 def get_display_device(monitor):
     device = DISPLAY_DEVICE()
     device.cb = ctypes.sizeof(device)
@@ -106,7 +110,7 @@ def set_display(display):
         subprocess.run([MULTIMONITOR_PATH, '/SetPrimary', display])
 
 def set_speaker(speaker):
-     if os.path.exists(SOUNDVOLUMEVIEW_PATH):
+    if os.path.exists(SOUNDVOLUMEVIEW_PATH):
         subprocess.run([SOUNDVOLUMEVIEW_PATH, '/SetDefault', speaker, 'all'])
 
 def launch_steam():

@@ -4,6 +4,7 @@ import os
 # Functions that work the same on every desktop:
 from .common import (
     Monitor,
+    get_display_label,
     get_display_name,
     get_audio_devices,
     set_speaker,

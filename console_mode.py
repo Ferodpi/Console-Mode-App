@@ -64,7 +64,8 @@ current_display_raw = 'Unknown'
 for index, m in enumerate(monitors, start=1):
     display_name = backend.get_display_name(m, index)
 
-    display_entry = f'{display_name} [Display {index}] ({m.width}x{m.height})'
+    display_label = backend.get_display_label(m, index)
+    display_entry = f'{display_name} [{display_label}] ({m.width}x{m.height})'
     monitor_options.append(display_entry)
     display_map[display_entry] = m.name
 
