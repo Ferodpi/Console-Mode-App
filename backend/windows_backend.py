@@ -3,6 +3,7 @@ import ctypes
 import os
 import subprocess # Runs external calls (.exe)
 import sys
+import time # Waits for the screen layout to settle before moving Big Picture
 from functools import lru_cache
 
 # Third party Libraries (pip installs):
@@ -249,12 +250,19 @@ def get_big_picture_display():
     except OSError as error:
         raise BigPictureCheckError(f'Could not check for Big Picture: {error}') from error
 
-def move_big_picture(display_name):
-    """Moves the Big Picture window to `display_name` and makes it fill that monitor"""
+def move_big_picture(display_name, wait_for_primary=False):
+    """Moves the Big Picture window to `display_name` and makes it fill that monitor.
+    With `wait_for_primary` (Apply, right after a display switch), it first waits for the target to become primary"""
     hwnd = _find_big_picture_window()
     if not hwnd:
         raise RuntimeError('the Big Picture window was not found')
-    target = next((m for m in get_monitors() if m.name == display_name), None)
+
+    # Wait (up to 2 s) until Windows reports the target as the primary screen, so the layout has settled after a display switch:
+    for _ in range(20):
+        target = next((m for m in get_monitors() if m.name == display_name), None)
+        if not wait_for_primary or target is None or target.is_primary:
+            break
+        time.sleep(0.1)
     if target is None:
         raise DeviceUnavailableError(display_name)
 
@@ -262,9 +270,16 @@ def move_big_picture(display_name):
     handle = ctypes.c_void_p(hwnd)
     SW_RESTORE, SW_MAXIMIZE = 9, 3
     SWP_NOZORDER, SWP_NOACTIVATE = 0x0004, 0x0010
-    was_maximized = user32.IsZoomed(handle)
-    if was_maximized:
-        user32.ShowWindow(handle, SW_RESTORE) # A maximized window can't be moved cleanly
-    user32.SetWindowPos(handle, None, target.x, target.y, target.width, target.height, SWP_NOZORDER | SWP_NOACTIVATE)
-    if was_maximized:
-        user32.ShowWindow(handle, SW_MAXIMIZE) # Maximize again, now on the new monitor
+    # Move it, then check again after half a second (Windows or Steam can put it back while the layout settles):
+    for attempt in range(2):
+        target = next((m for m in get_monitors() if m.name == display_name), target) # Fresh position, in case the layout shifted
+        was_maximized = user32.IsZoomed(handle)
+        if was_maximized:
+            user32.ShowWindow(handle, SW_RESTORE) # A maximized window can't be moved cleanly
+        user32.SetWindowPos(handle, None, target.x, target.y, target.width, target.height, SWP_NOZORDER | SWP_NOACTIVATE)
+        if was_maximized:
+            user32.ShowWindow(handle, SW_MAXIMIZE) # Maximize again, now on the new monitor
+        if attempt == 0:
+            time.sleep(0.5)
+            if get_big_picture_display() == display_name:
+                break # It stayed there, no second move needed

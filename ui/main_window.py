@@ -171,7 +171,7 @@ class MainWindow(ctk.CTk):
             # Already open: it follows the new screen, whether or not the Steam option is on (Keep current leaves it where it is)
             if display_result == 'switched' and big_picture_screen != target_display_id:
                 try:
-                    backend.move_big_picture(target_display_id)
+                    backend.move_big_picture(target_display_id, wait_for_primary=True) # The target just became primary: wait for the layout to settle (Windows)
                     if not big_picture_decided:
                         self.revert_state['big_picture_display'] = big_picture_screen # Revert moves it back there
                 except Exception as error:

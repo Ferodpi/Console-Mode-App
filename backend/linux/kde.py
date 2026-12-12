@@ -16,6 +16,7 @@ BIG_PICTURE_SCRIPT_NAME = 'console-mode-big-picture'
 BIG_PICTURE_SCRIPT_SECONDS = 180
 BIG_PICTURE_SCRIPT = '''
 var moves = 0;
+var stopped = false; // Set 5 s after the first move, so a manual drag afterwards isn't undone
 function isBigPicture(win) {
     // Title must say Big Picture AND the window must belong to Steam (so a browser tab called "Big Picture" is ignored):
     return String(win.caption).indexOf("Big Picture") !== -1 && String(win.resourceClass).toLowerCase().indexOf("steam") !== -1;
@@ -23,8 +24,15 @@ function isBigPicture(win) {
 function moveToPrimary(win) {
     if (!win || !isBigPicture(win)) return;
     var primary = workspace.screenOrder[0];
-    if (!primary || !win.output || moves >= 5) return;
+    if (stopped || !primary || !win.output || moves >= 5) return;
     if (win.output.name !== primary.name) {
+        if (moves === 0) {
+            // First move: keep watching 5 more seconds (Steam can put it back while it settles), then stop:
+            var stopTimer = new QTimer();
+            stopTimer.singleShot = true;
+            stopTimer.timeout.connect(function () { stopped = true; });
+            stopTimer.start(5000);
+        }
         moves++;
         workspace.sendClientToScreen(win, primary);
     }
@@ -259,8 +267,9 @@ def get_big_picture_display():
         raise BigPictureCheckError(f'Could not check for Big Picture: {error}') from error
     return None
 
-def move_big_picture(display_name):
-    """Sends the Big Picture window to `display_name` (used by Revert when Big Picture was already open before Apply)"""
+def move_big_picture(display_name, wait_for_primary=False):
+    """Sends the Big Picture window to `display_name` (used by Revert when Big Picture was already open before Apply)
+    `wait_for_primary` is only used on Windows; KDE ignores it"""
     global mover_timer
 
     # Stop the Apply mover first, otherwise it would send Big Picture straight back to the primary display:
