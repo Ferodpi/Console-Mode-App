@@ -56,8 +56,9 @@ class MainWindow(ctk.CTk):
         # Microphone support later is one more line (the 'mic' icon is already in assets):
         # self.current_mic_label, self.mic_dropdown = create_device_card(content, 'mic', 'Microphone', current_mic, [KEEP_CURRENT] + mic_options)
 
-        self.display_dropdown.set(KEEP_CURRENT)
-        self.speaker_dropdown.set(KEEP_CURRENT)
+        for dropdown in (self.display_dropdown, self.speaker_dropdown):
+            dropdown.configure(command=lambda _choice, dropdown=dropdown: self.style_dropdown(dropdown)) # Restyles it when the user picks something
+            self.set_dropdown(dropdown, KEEP_CURRENT)
 
         # Options:
         self.remember_var = ctk.StringVar(value='off')
@@ -87,12 +88,25 @@ class MainWindow(ctk.CTk):
     def load_saved_choices(self, saved):
         """Puts the choices from settings.json (a dictionary) back into the dropdowns and switches"""
         if saved.get('display') in self.monitor_options + [KEEP_CURRENT]:
-            self.display_dropdown.set(saved['display'])
+            self.set_dropdown(self.display_dropdown, saved['display'])
         if saved.get('speaker') in self.speaker_options + [KEEP_CURRENT]:
-            self.speaker_dropdown.set(saved['speaker'])
+            self.set_dropdown(self.speaker_dropdown, saved['speaker'])
 
         self.remember_var.set(saved.get('remember', 'off'))
         self.steam_var.set(saved.get('steam', 'off'))
+
+    # Device dropdowns:
+    def set_dropdown(self, dropdown, choice):
+        """Selects `choice` in a device dropdown from code (set() alone doesn't restyle it)"""
+        dropdown.set(choice)
+        self.style_dropdown(dropdown)
+
+    def style_dropdown(self, dropdown):
+        """Shows Keep current in grey italics so it doesn't look like a device name; real devices stay white"""
+        if dropdown.get() == KEEP_CURRENT:
+            dropdown.configure(text_color=COLORS['text_muted'], font=FONTS['body_italic'])
+        else:
+            dropdown.configure(text_color=COLORS['text'], font=FONTS['body'])
 
     def fit_to_content(self):
         """Makes the window exactly as tall as its content"""

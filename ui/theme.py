@@ -34,6 +34,7 @@ def create_fonts():
         'card_title': ctk.CTkFont(size=15, weight='bold'),
         'body':       ctk.CTkFont(size=13),
         'body_bold':  ctk.CTkFont(size=13, weight='bold'),
+        'body_italic': ctk.CTkFont(size=13, slant='italic'),
         'small':      ctk.CTkFont(size=12),
         'dot':        ctk.CTkFont(size=9),
         'button':     ctk.CTkFont(size=14, weight='bold'),
