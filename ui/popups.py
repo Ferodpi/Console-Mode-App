@@ -21,6 +21,8 @@ def show_error_window(message, title="Can't start Console Mode", parent=None):
     window.title('Console Mode')
     window.resizable(False, False)
     set_window_icon(window)
+    if parent is not None and sys.platform == 'win32':
+        window.after(250, lambda: set_window_icon(window)) # On Windows, CTkToplevel can put its own icon back 200 ms after opening, so set ours again after that
 
     content = ctk.CTkFrame(window, fg_color='transparent')
     content.pack(fill='both', expand=True, padx=24, pady=22)
