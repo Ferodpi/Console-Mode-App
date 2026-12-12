@@ -4,7 +4,7 @@ import customtkinter as ctk # Creates GUI
 # Local modules:
 import backend
 from actions import check_big_picture, friendly_name, read_current, remember_for_revert, run_steam_step, switch_device
-from settings import delete_settings, save_settings
+from settings import CONFIG_DIR, delete_settings, save_settings
 from ui.popups import show_error_window
 from ui.theme import COLORS, FONTS, create_fonts
 from ui.widgets import (
@@ -59,6 +59,7 @@ class MainWindow(ctk.CTk):
         # Options:
         self.remember_var = ctk.StringVar(value='off')
         self.steam_var = ctk.StringVar(value='off')
+        self.remember_var.trace_add('write', self.on_remember_toggled) # Turning it off deletes the saved choices right away
 
         create_section_label(content, 'OPTIONS', top_padding=12)
         options_card = create_card(content)
@@ -93,6 +94,14 @@ class MainWindow(ctk.CTk):
     def fit_to_content(self):
         """Makes the window exactly as tall as its content"""
         fit_window_to_content(self)
+
+    def on_remember_toggled(self, *_):
+        """Deletes the saved choices as soon as 'Remember choices' is turned off (saving only happens on Apply)"""
+        if self.remember_var.get() == 'off':
+            try:
+                delete_settings()
+            except OSError as error:
+                self.report_problems("Couldn't forget your choices", [f"The saved choices couldn't be deleted.\n\nDetails: {error}"])
 
     # Button functions:
     def apply(self):
@@ -133,9 +142,15 @@ class MainWindow(ctk.CTk):
                 'remember': 'on',
                 'steam': self.steam_var.get()
             }
-            save_settings(settings)
+            try:
+                save_settings(settings)
+            except OSError as error:
+                problems.append(f"Your choices couldn't be saved to {CONFIG_DIR}. The display and audio were still switched.\n\nDetails: {error}")
         else:
-            delete_settings()
+            try:
+                delete_settings()
+            except OSError as error:
+                problems.append(f"The saved choices couldn't be deleted.\n\nDetails: {error}")
 
         # Big Picture logic:
         big_picture_decided = 'opened_big_picture' in self.revert_state or 'big_picture_display' in self.revert_state # Only the first change decides what Revert does

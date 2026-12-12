@@ -83,7 +83,7 @@ python -m backend
 
 ## Usage
 - Launch the app and select your target gaming display and audio output.
-- Toggle whether to remember your choices or auto-launch Steam. With 'Remember choices' on, 'Apply' saves your selection to `settings.json` next to the app; with it off, 'Apply' deletes that file.
+- Toggle whether to remember your choices or auto-launch Steam. With 'Remember choices' on, 'Apply' saves your selection to `settings.json` in your settings folder (`%APPDATA%\Console Mode App` on Windows, `~/.config/Console Mode App` on Linux), so it works wherever the app is. Turning it off deletes that file right away. A `settings.json` left next to the app by an older version is moved there automatically. To remove the app completely, delete that folder too.
 - Click 'Apply' to switch hardware, then 'Revert' to go back to the setup you had before your first 'Apply'. If Big Picture is already open, 'Apply' moves it to the new screen (even with the Steam option off) and 'Revert' moves it back. If the display can't be switched, Big Picture is neither opened nor moved. 'Revert' is greyed out when there is nothing to undo, and it forgets everything when you close the app: after reopening it, pick your usual setup and click 'Apply' instead.
 - If a display or audio device can't be switched (for example it was unplugged or renamed after the app opened), a popup tells you which one failed and why. Reopen the app to refresh the device lists.
 
