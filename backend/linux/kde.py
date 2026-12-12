@@ -6,7 +6,7 @@ import subprocess
 import threading
 
 # Local modules:
-from ..errors import DeviceUnavailableError
+from ..errors import BigPictureCheckError, DeviceUnavailableError
 from .common import Monitor, load_display_models
 from .common import launch_steam as _launch_steam
 from .common import close_bigPicture as _close_bigPicture
@@ -16,8 +16,12 @@ BIG_PICTURE_SCRIPT_NAME = 'console-mode-big-picture'
 BIG_PICTURE_SCRIPT_SECONDS = 180
 BIG_PICTURE_SCRIPT = '''
 var moves = 0;
+function isBigPicture(win) {
+    // Title must say Big Picture AND the window must belong to Steam (so a browser tab called "Big Picture" is ignored):
+    return String(win.caption).indexOf("Big Picture") !== -1 && String(win.resourceClass).toLowerCase().indexOf("steam") !== -1;
+}
 function moveToPrimary(win) {
-    if (!win || String(win.caption).indexOf("Big Picture") === -1) return;
+    if (!win || !isBigPicture(win)) return;
     var primary = workspace.screenOrder[0];
     if (!primary || !win.output || moves >= 5) return;
     if (win.output.name !== primary.name) {
@@ -64,6 +68,8 @@ def get_displays():
     # Create monitor objects:
     monitors = []
     for output in outputs:
+        if not output.get('connected', True) or not output.get('enabled', True):
+            continue # Screens turned off in KDE's display settings (or unplugged) can't be used, so they aren't listed
         monitors.append(Monitor(
             name = output['name'],
             width = output['size']['width'],
@@ -187,7 +193,9 @@ var screens = workspace.screens;
 for (var i = 0; i < screens.length; i++) {
     if (screens[i].name !== target) continue;
     workspace.windowList().forEach(function (win) {
-        if (String(win.caption).indexOf("Big Picture") !== -1) workspace.sendClientToScreen(win, screens[i]);
+        if (String(win.caption).indexOf("Big Picture") !== -1 && String(win.resourceClass).toLowerCase().indexOf("steam") !== -1) {
+            workspace.sendClientToScreen(win, screens[i]);
+        }
     });
 }
 '''
@@ -221,8 +229,14 @@ def _output_at(x, y):
             return output['name']
     return None
 
+def _is_steam_window(info):
+    """True if KWin's window info says the window belongs to Steam (its app ID / class contains 'steam')"""
+    owner = ' '.join(str(_variant(info.get(key, ''))) for key in ('resourceClass', 'resourceName', 'desktopFile'))
+    return 'steam' in owner.lower()
+
 def get_big_picture_display():
     """Returns the screen Big Picture is on right now (e.g. 'HDMI-A-1'), or None if it isn't open.
+    Raises BigPictureCheckError if it can't tell (e.g. busctl missing, or the window's screen can't be found).
     Uses KWin's window search (the one KRunner uses) to find the window, then its position to find the screen"""
     try:
         matches = _busctl_json('/WindowsRunner', 'org.kde.krunner1', 'Match', 's', 'Big Picture')[0]
@@ -232,12 +246,17 @@ def get_big_picture_display():
                 continue
             uuid = match_id.split('_', 1)[1] # IDs look like "0_{window-uuid}"
             info = _busctl_json('/KWin', 'org.kde.KWin', 'getWindowInfo', 's', uuid)[0]
+            if not _is_steam_window(info):
+                continue # Same title, but not Steam (e.g. a browser tab)
             x = float(_variant(info['x'])) + float(_variant(info['width'])) / 2 # Center of the window
             y = float(_variant(info['y'])) + float(_variant(info['height'])) / 2
-            return _output_at(x, y)
+            screen = _output_at(x, y)
+            if screen is None:
+                raise BigPictureCheckError('Big Picture is open, but its screen could not be found')
+            return screen
     except (subprocess.CalledProcessError, FileNotFoundError, KeyError,
             IndexError, TypeError, ValueError, json.JSONDecodeError) as error:
-        print(f'Could not check for Big Picture: {error}')
+        raise BigPictureCheckError(f'Could not check for Big Picture: {error}') from error
     return None
 
 def move_big_picture(display_name):

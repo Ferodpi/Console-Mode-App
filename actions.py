@@ -54,3 +54,15 @@ def run_steam_step(step, message_if_missing, problems):
     except FileNotFoundError:
         problems.append(message_if_missing)
         return False
+
+# Big Picture check for Apply/Revert:
+def check_big_picture():
+    """Asks where Big Picture is before Apply. Returns ('open', screen), ('closed', None) or ('unknown', None) if it can't tell"""
+    try:
+        screen = backend.get_big_picture_display()
+    except Exception as error: # BigPictureCheckError, or anything unexpected: never guess
+        print(f'Big Picture check failed: {error}')
+        return 'unknown', None
+    if screen:
+        return 'open', screen
+    return 'closed', None

@@ -1,4 +1,6 @@
 # Built-in Python libraries:
+import json
+import os
 import shutil
 import subprocess
 from collections import namedtuple
@@ -58,45 +60,58 @@ def get_display_label(monitor, index):
     """Returns the label that identifies a monitor in the UI"""
     return monitor.name
 
+def _pactl(*args):
+    """Runs pactl in English (its text output is translated otherwise) and returns what it printed"""
+    result = subprocess.run(
+        ['pactl', *args],
+        capture_output = True, # Keeps the error text so the popup can show it
+        text = True,
+        check = True,
+        env = {**os.environ, 'LC_ALL': 'C'}
+    )
+    return result.stdout
+
+def list_audio_devices(kind):
+    """Returns the audio devices of `kind` ('sinks' = outputs, 'sources' = inputs) that can be used right now,
+    as a list of (ID, friendly name). Hides outputs whose port is unavailable (e.g. an HDMI TV that is off)"""
+    try:
+        devices = json.loads(_pactl('--format=json', 'list', kind))
+    except (subprocess.CalledProcessError, json.JSONDecodeError):
+        devices = None # Older pactl without JSON output: fall back to the text version below
+
+    available = []
+    if devices is not None:
+        for device in devices:
+            name = device.get('name', '')
+            if kind == 'sources' and device.get('properties', {}).get('device.class') == 'monitor':
+                continue # Skip the "monitor" inputs that only record what an output plays
+            # A device with ports is only usable if its active port isn't unplugged:
+            ports = {port.get('name'): port for port in device.get('ports', [])}
+            active = ports.get(device.get('active_port'))
+            if active and active.get('availability') == 'not available':
+                continue
+            available.append((name, device.get('description') or name))
+        return available
+
+    # Text version (no availability info, so every device is shown):
+    for block in _pactl('list', kind).split('\n\n'):
+        name = description = None
+        for line in block.splitlines():
+            line = line.strip()
+            if line.startswith('Name:'):
+                name = line.split(':', 1)[1].strip()
+            elif line.startswith('Description:'):
+                description = line.split(':', 1)[1].strip()
+        if name and not (kind == 'sources' and name.endswith('.monitor')):
+            available.append((name, description or name))
+    return available
+
 def get_audio_devices():
     """Returns available audio outputs and the current default"""
-    result = subprocess.run(
-        ['pactl', 'list', 'short', 'sinks'],
-        capture_output = True,
-        text = True,
-        check = True
-    )
-
     speaker_options = []
     speaker_map = {}
 
-    info = subprocess.run(
-    ['pactl', 'list', 'sinks'],
-    capture_output = True,
-    text = True,
-    check = True
-    )
-
-    for line in result.stdout.splitlines():
-        fields = line.split('\t')
-        if len(fields) < 2:
-            continue
-
-        sink_name = fields[1]
-
-        # Find the friendly name for this sink:
-        friendly_name = sink_name
-        for block in info.stdout.split('Sink #')[1:]:
-            if any(
-                detail.strip() == f'Name: {sink_name}'
-                for detail in block.splitlines()
-            ):
-                for detail in block.splitlines():
-                    if detail.strip().startswith('Description:'):
-                        friendly_name = detail.split(':', 1)[1].strip()
-                        break
-                break
-
+    for sink_name, friendly_name in list_audio_devices('sinks'):
         # Avoid duplicate names in the UI:
         original_name = friendly_name
         counter = 1
@@ -107,14 +122,7 @@ def get_audio_devices():
         speaker_options.append(friendly_name)
         speaker_map[friendly_name] = sink_name
 
-    default_result = subprocess.run(
-        ['pactl', 'get-default-sink'],
-        capture_output = True,
-        text = True,
-        check = True
-    )
-
-    current_speaker_raw = default_result.stdout.strip()
+    current_speaker_raw = get_default_speaker()
 
     current_speaker = next(
         (name for name, sink in speaker_map.items()
@@ -126,34 +134,16 @@ def get_audio_devices():
 
 def get_default_speaker():
     """Returns the ID of the current default audio output"""
-    result = subprocess.run(
-        ['pactl', 'get-default-sink'],
-        capture_output = True,
-        text = True,
-        check = True
-    )
-    return result.stdout.strip()
+    return _pactl('get-default-sink').strip()
 
 # Apply changes:
 def set_speaker(speaker):
     """Sets the default audio output"""
     # Make sure the speaker is still there (unplugged Bluetooth/USB devices disappear from this list):
-    sinks = subprocess.run(
-        ['pactl', 'list', 'short', 'sinks'],
-        capture_output = True,
-        text = True,
-        check = True
-    )
-    available = [line.split('\t')[1] for line in sinks.stdout.splitlines() if len(line.split('\t')) > 1]
-    if speaker not in available:
+    if speaker not in [name for name, _ in list_audio_devices('sinks')]:
         raise DeviceUnavailableError(speaker)
 
-    subprocess.run(
-        ['pactl', 'set-default-sink', speaker],
-        capture_output = True, # Keeps the error text so the popup can show it
-        text = True,
-        check = True
-    )
+    _pactl('set-default-sink', speaker)
 
 def launch_steam():
     """Launches Steam on Big Picture mode"""

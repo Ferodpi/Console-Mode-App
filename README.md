@@ -58,11 +58,12 @@ Every command that is not installed prints nothing.
 | `pactl` | Listing audio devices and setting the default one (PulseAudio / PipeWire) | Yes |
 | `steam` | Opening and closing Big Picture. Steam must be installed natively, so the `steam` command is available (the Flatpak version has not been tested). If it is missing, 'Apply' still switches the display and audio and shows a warning | Only for the Steam option |
 | `pgrep` | Checking whether Steam is running, so 'Revert' never starts it (part of procps) | Only for the Steam option |
-| `busctl` | Moving the Big Picture window to the primary display, and back on 'Revert' (part of systemd). Without it Big Picture still opens, but may appear on another monitor | No |
+| `busctl` | Finding and moving the Big Picture window: to the primary display on 'Apply', and back on 'Revert' (part of systemd). Without it Big Picture still opens, but may appear on another monitor, and 'Revert' leaves it alone | No |
 | `ddcutil` | Friendly monitor names. Without it the app falls back to "Display 1", "Display 2"... | No |
 
 Notes:
-- On KDE, Steam does not always open Big Picture on the primary display, so the app loads a temporary KWin script through D-Bus that moves the Big Picture window there. The script is unloaded after 3 minutes, on 'Revert', or when the app is closed, whichever comes first. While it is loaded, a Big Picture window that ends up on another monitor is sent back to the primary one. If Big Picture was already open before 'Apply', the app finds it through KWin's window search and remembers its screen, and 'Revert' runs a second one-shot script that sends it back there. Nothing is installed: the only files left behind are the scripts themselves, in `~/.cache/console_mode/`.
+- On KDE, Steam does not always open Big Picture on the primary display, so the app loads a temporary KWin script through D-Bus that moves the Big Picture window there. The script is unloaded after 3 minutes, on 'Revert', or when the app is closed, whichever comes first. While it is loaded, a Big Picture window that ends up on another monitor is sent back to the primary one. If Big Picture was already open before 'Apply', the app finds it through KWin's window search (only windows that belong to Steam count, so a browser tab called "Big Picture" is ignored), moves it to the new screen and remembers where it was, and 'Revert' runs a second one-shot script that sends it back there. Nothing is installed: the only files left behind are the scripts themselves, in `~/.cache/console_mode/`.
+- Screens that are turned off in KDE's display settings, and audio outputs whose port is unplugged (e.g. an HDMI TV that is off), are not listed.
 - `ddcutil` needs the `i2c-dev` kernel module loaded and permission to access `/dev/i2c-*`. On many distributions this is already set up, on others it needs a udev rules package or adding your user to the `i2c` group.
 
 #### Running from source:
@@ -83,7 +84,7 @@ python -m backend
 ## Usage
 - Launch the app and select your target gaming display and audio output.
 - Toggle whether to remember your choices or auto-launch Steam. With 'Remember choices' on, 'Apply' saves your selection to `settings.json` next to the app; with it off, 'Apply' deletes that file.
-- Click 'Apply' to switch hardware, then 'Revert' to go back to the setup you had before your first 'Apply', including where Big Picture was if it was already open. 'Revert' is greyed out when there is nothing to undo, and it forgets everything when you close the app: after reopening it, pick your usual setup and click 'Apply' instead.
+- Click 'Apply' to switch hardware, then 'Revert' to go back to the setup you had before your first 'Apply'. If Big Picture is already open, 'Apply' moves it to the new screen (even with the Steam option off) and 'Revert' moves it back. If the display can't be switched, Big Picture is neither opened nor moved. 'Revert' is greyed out when there is nothing to undo, and it forgets everything when you close the app: after reopening it, pick your usual setup and click 'Apply' instead.
 - If a display or audio device can't be switched (for example it was unplugged or renamed after the app opened), a popup tells you which one failed and why. Reopen the app to refresh the device lists.
 
 ## Features
@@ -93,9 +94,9 @@ python -m backend
 - Switches the primary display.
 - Changes the default audio device.
 - Saves user preferences.
-- Optionally launches Steam Big Picture on the selected display.
+- Optionally launches Steam Big Picture on the selected display, and moves an already open Big Picture there.
 - Restores the display and audio configuration from before the first 'Apply' with a single click, even after several 'Apply' in a row.
-- 'Revert' also takes care of Big Picture: if 'Apply' opened it, 'Revert' closes it (only Big Picture, not Steam); if it was already open, 'Revert' moves it back to the screen it was on.
+- 'Revert' also takes care of Big Picture: if 'Apply' opened it, 'Revert' closes it (only Big Picture, not Steam); if 'Apply' moved it, 'Revert' moves it back. If the app can't tell whether Big Picture was already open, 'Revert' leaves it alone.
 - Clear popups instead of crashes: unsupported systems, missing tools and devices that can no longer be reached are all explained in plain language.
 
 ## Roadmap

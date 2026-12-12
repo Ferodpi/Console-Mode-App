@@ -10,7 +10,7 @@ from screeninfo import get_monitors
 from pycaw.pycaw import AudioUtilities
 
 # Local modules:
-from .errors import DeviceUnavailableError
+from .errors import BigPictureCheckError, DeviceUnavailableError
 
 # Set path to dependencies:
 if getattr(sys,'frozen', False):
@@ -180,7 +180,26 @@ def close_bigPicture():
         return
     subprocess.run(['cmd', '/c', 'start', 'steam://close/bigpicture'])
 
-# Big Picture that was already open before Apply:
+# Big Picture window (found, checked and moved with the Windows API):
+def _window_owner_name(hwnd):
+    """Returns the file name of the program that owns window `hwnd` (e.g. 'steamwebhelper.exe'), or '' if unknown"""
+    process_id = ctypes.c_uint32()
+    ctypes.windll.user32.GetWindowThreadProcessId(ctypes.c_void_p(hwnd), ctypes.byref(process_id))
+    PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+    kernel32 = ctypes.windll.kernel32
+    kernel32.OpenProcess.restype = ctypes.c_void_p
+    process = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, process_id.value)
+    if not process:
+        return ''
+    try:
+        path = ctypes.create_unicode_buffer(1024)
+        size = ctypes.c_uint32(len(path))
+        if not kernel32.QueryFullProcessImageNameW(ctypes.c_void_p(process), 0, path, ctypes.byref(size)):
+            return ''
+        return os.path.basename(path.value)
+    finally:
+        kernel32.CloseHandle(ctypes.c_void_p(process))
+
 def _find_big_picture_window():
     """Returns the handle of the visible Steam Big Picture window, or None"""
     user32 = ctypes.windll.user32
@@ -193,7 +212,8 @@ def _find_big_picture_window():
             length = user32.GetWindowTextLengthW(handle)
             title = ctypes.create_unicode_buffer(length + 1)
             user32.GetWindowTextW(handle, title, length + 1)
-            if 'Big Picture' in title.value:
+            # Title must say Big Picture AND the window must belong to Steam (so a browser tab called "Big Picture" is ignored):
+            if 'Big Picture' in title.value and 'steam' in _window_owner_name(hwnd).lower():
                 found.append(hwnd)
                 return False # Stop searching
         return True
@@ -211,26 +231,40 @@ class MONITORINFOEX(ctypes.Structure):
     ]
 
 def get_big_picture_display():
-    """Returns the monitor Big Picture is on right now (e.g. '\\\\.\\DISPLAY2'), or None if it isn't open"""
-    hwnd = _find_big_picture_window()
-    if not hwnd:
-        return None
-    MONITOR_DEFAULTTONEAREST = 2
-    monitor = ctypes.windll.user32.MonitorFromWindow(ctypes.c_void_p(hwnd), MONITOR_DEFAULTTONEAREST)
-    info = MONITORINFOEX()
-    info.cbSize = ctypes.sizeof(info)
-    if not ctypes.windll.user32.GetMonitorInfoW(ctypes.c_void_p(monitor), ctypes.byref(info)):
-        return None
-    return info.szDevice
+    """Returns the monitor Big Picture is on right now (e.g. '\\\\.\\DISPLAY2'), or None if it isn't open.
+    Raises BigPictureCheckError if it can't tell"""
+    try:
+        hwnd = _find_big_picture_window()
+        if not hwnd:
+            return None
+        MONITOR_DEFAULTTONEAREST = 2
+        user32 = ctypes.windll.user32
+        user32.MonitorFromWindow.restype = ctypes.c_void_p # Keeps 64-bit handles intact
+        monitor = user32.MonitorFromWindow(ctypes.c_void_p(hwnd), MONITOR_DEFAULTTONEAREST)
+        info = MONITORINFOEX()
+        info.cbSize = ctypes.sizeof(info)
+        if not user32.GetMonitorInfoW(ctypes.c_void_p(monitor), ctypes.byref(info)):
+            raise BigPictureCheckError('Big Picture is open, but its monitor could not be found')
+        return info.szDevice
+    except OSError as error:
+        raise BigPictureCheckError(f'Could not check for Big Picture: {error}') from error
 
 def move_big_picture(display_name):
     """Moves the Big Picture window to `display_name` and makes it fill that monitor"""
     hwnd = _find_big_picture_window()
+    if not hwnd:
+        raise RuntimeError('the Big Picture window was not found')
     target = next((m for m in get_monitors() if m.name == display_name), None)
-    if not hwnd or target is None:
-        return
+    if target is None:
+        raise DeviceUnavailableError(display_name)
+
+    user32 = ctypes.windll.user32
+    handle = ctypes.c_void_p(hwnd)
+    SW_RESTORE, SW_MAXIMIZE = 9, 3
     SWP_NOZORDER, SWP_NOACTIVATE = 0x0004, 0x0010
-    ctypes.windll.user32.SetWindowPos(
-        ctypes.c_void_p(hwnd), None, target.x, target.y, target.width, target.height,
-        SWP_NOZORDER | SWP_NOACTIVATE
-    )
+    was_maximized = user32.IsZoomed(handle)
+    if was_maximized:
+        user32.ShowWindow(handle, SW_RESTORE) # A maximized window can't be moved cleanly
+    user32.SetWindowPos(handle, None, target.x, target.y, target.width, target.height, SWP_NOZORDER | SWP_NOACTIVATE)
+    if was_maximized:
+        user32.ShowWindow(handle, SW_MAXIMIZE) # Maximize again, now on the new monitor

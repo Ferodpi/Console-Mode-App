@@ -3,7 +3,7 @@ import customtkinter as ctk # Creates GUI
 
 # Local modules:
 import backend
-from actions import friendly_name, read_current, remember_for_revert, run_steam_step, switch_device
+from actions import check_big_picture, friendly_name, read_current, remember_for_revert, run_steam_step, switch_device
 from settings import delete_settings, save_settings
 from ui.popups import show_error_window
 from ui.theme import COLORS, FONTS, create_fonts
@@ -66,7 +66,7 @@ class MainWindow(ctk.CTk):
         create_option_row(options_card, 0, 'Remember choices', 'Load this setup next time you open the app', self.remember_var)
         options_divider = ctk.CTkFrame(options_card, height=2, fg_color=COLORS['card_border'], corner_radius=0)
         options_divider.grid(row=1, column=0, columnspan=2, sticky='ew', padx=18)
-        create_option_row(options_card, 2, 'Steam Big Picture', 'Opens on the target display with Apply, closes with Revert', self.steam_var)
+        create_option_row(options_card, 2, 'Steam Big Picture', 'Opens Big Picture with Apply, closes it with Revert', self.steam_var)
 
         # Buttons:
         button_frame = ctk.CTkFrame(content, fg_color='transparent')
@@ -96,19 +96,31 @@ class MainWindow(ctk.CTk):
 
     # Button functions:
     def apply(self):
-        """Applies the selected display and audio settings, saves preferences if requested, and optionally launches Steam on Big Picture mode"""
+        """Applies the selected display and audio settings, saves preferences if requested, and moves or opens Steam Big Picture"""
+        problems = []
+        try:
+            self._apply(problems)
+        except Exception as error: # Anything unexpected still gets a popup, and Revert stays usable
+            problems.append(f'Something unexpected went wrong: {error}')
+        finally:
+            self.update_revert_button()
+            self.report_problems("Couldn't apply everything", problems)
+
+    def _apply(self, problems):
+        """The steps of Apply; every problem is added to `problems` instead of stopping"""
         target_display = self.display_dropdown.get()
         target_speaker = self.speaker_dropdown.get()
-        problems = []
+        target_display_id = self.display_map[target_display]
 
         # Read what the system is using right now, before anything changes (this is what Revert will go back to):
         display_before = read_current(backend.get_primary_display)
         speaker_before = read_current(backend.get_default_speaker)
-        big_picture_before = read_current(backend.get_big_picture_display) if self.steam_var.get() == 'on' else None
+        big_picture, big_picture_screen = check_big_picture()
 
-        if switch_device('display', target_display, backend.set_display, self.display_map[target_display], problems):
+        display_switched = switch_device('display', target_display, backend.set_display, target_display_id, problems)
+        if display_switched:
             self.current_display_label.configure(text=target_display)
-            remember_for_revert(self.revert_state, 'display', display_before, self.display_map[target_display])
+            remember_for_revert(self.revert_state, 'display', display_before, target_display_id)
         if switch_device('audio device', target_speaker, backend.set_speaker, self.speaker_map[target_speaker], problems):
             self.current_speaker_label.configure(text=target_speaker)
             remember_for_revert(self.revert_state, 'speaker', speaker_before, self.speaker_map[target_speaker])
@@ -125,21 +137,42 @@ class MainWindow(ctk.CTk):
         else:
             delete_settings()
 
-        if self.steam_var.get() == 'on':
+        # Big Picture logic:
+        big_picture_decided = 'opened_big_picture' in self.revert_state or 'big_picture_display' in self.revert_state # Only the first change decides what Revert does
+        if not display_switched:
+            # Don't open or move Big Picture onto a screen that couldn't be switched:
+            if big_picture == 'open':
+                problems.append("Big Picture wasn't moved because the display couldn't be switched.")
+            elif self.steam_var.get() == 'on':
+                problems.append("Big Picture wasn't opened because the display couldn't be switched.")
+        elif big_picture == 'open':
+            # Already open: it follows the new screen, whether or not the Steam option is on
+            if big_picture_screen != target_display_id:
+                try:
+                    backend.move_big_picture(target_display_id)
+                    if not big_picture_decided:
+                        self.revert_state['big_picture_display'] = big_picture_screen # Revert moves it back there
+                except Exception as error:
+                    problems.append(f"Big Picture couldn't be moved to the new screen: {error}")
+        elif self.steam_var.get() == 'on':
             if run_steam_step(backend.launch_steam, "Steam wasn't found, so Big Picture couldn't be opened. Install Steam or turn off the Steam Big Picture option.", problems):
-                # Only the first Apply decides what Revert does with Big Picture:
-                if 'opened_big_picture' not in self.revert_state and 'big_picture_display' not in self.revert_state:
-                    if big_picture_before:
-                        self.revert_state['big_picture_display'] = big_picture_before # It was already open: Revert moves it back there
-                    else:
-                        self.revert_state['opened_big_picture'] = True # Apply opened it: Revert closes it
-
-        self.update_revert_button()
-        self.report_problems("Couldn't apply everything", problems)
+                if big_picture == 'closed' and not big_picture_decided:
+                    self.revert_state['opened_big_picture'] = True # Apply opened it: Revert closes it
+                # If the check couldn't tell ('unknown'), Big Picture may have been open already, so Revert leaves it alone
 
     def revert(self):
-        """Puts back the display and speaker from before the first Apply. Closes Big Picture if Apply opened it, or moves it back to its screen if it was already open"""
+        """Puts back the display and speaker from before the first Apply. Closes Big Picture if Apply opened it, or moves it back if Apply moved it"""
         problems = []
+        try:
+            self._revert(problems)
+        except Exception as error: # Anything unexpected still gets a popup
+            problems.append(f'Something unexpected went wrong: {error}')
+        finally:
+            self.update_revert_button() # Anything that failed stays saved, so Revert can be tried again
+            self.report_problems("Couldn't revert everything", problems)
+
+    def _revert(self, problems):
+        """The steps of Revert; every problem is added to `problems` instead of stopping"""
         if 'display' in self.revert_state:
             display_id = self.revert_state['display']
             name = friendly_name(self.display_map, display_id)
@@ -161,9 +194,6 @@ class MainWindow(ctk.CTk):
             except Exception as error:
                 problems.append(f"Big Picture couldn't be moved back to its screen: {error}")
             del self.revert_state['big_picture_display'] # Don't keep retrying: it may have been closed or moved by hand
-
-        self.update_revert_button() # Anything that failed stays saved, so Revert can be tried again
-        self.report_problems("Couldn't revert everything", problems)
 
     def update_revert_button(self):
         """Revert is only clickable when there's something to undo"""

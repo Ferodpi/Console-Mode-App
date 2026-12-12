@@ -1,8 +1,8 @@
 # Built-in Python libraries:
 import sys
 
-# Shared error for devices that disappeared after the app started:
-from .errors import DeviceUnavailableError
+# Shared errors (devices that disappeared after the app started, Big Picture checks that failed):
+from .errors import BigPictureCheckError, DeviceUnavailableError
 
 # Pick the module for this platform:
 if sys.platform == 'win32':
