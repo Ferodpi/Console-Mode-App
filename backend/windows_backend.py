@@ -6,7 +6,6 @@ import sys
 from functools import lru_cache
 
 # Third party Libraries (pip installs):
-import wmi
 from screeninfo import get_monitors
 from pycaw.pycaw import AudioUtilities
 
@@ -45,18 +44,28 @@ class DISPLAY_DEVICE(ctypes.Structure):
         ('DeviceKey', ctypes.c_wchar*128)
     ]
 
-# Windows WMI connection:
-system_wmi = wmi.WMI(namespace='root\\WMI') # Connects to Windows monitor hardware database
-
 # Monitor functions:
 @lru_cache(maxsize=1)
 def _get_wmi_names():
-    """Returns a dictionary of monitor friendly names from WMI, keyed by hardware ID"""
+    """Returns a dictionary of monitor friendly names from WMI, keyed by hardware ID.
+    WMI is only contacted here, and any problem with it just means no friendly names (the app falls back to 'Display N')"""
     wmi_names = {}
-    for w in system_wmi.WmiMonitorID():
-        clean_name = ''.join([chr(c) for c in w.UserFriendlyName if c != 0])
-        pnp_id = w.InstanceName.split('\\')[1] # Extracts the unique hardware ID
-        wmi_names[pnp_id] = clean_name
+    try:
+        import wmi # Imported here so a missing or broken WMI never stops the app from opening
+        monitors = wmi.WMI(namespace='root\\WMI').WmiMonitorID() # Windows monitor hardware database
+    except Exception as error:
+        print(f'Could not read monitor names from WMI: {error}')
+        return wmi_names
+
+    for w in monitors:
+        try:
+            # Some screens (many laptop panels, some TVs, virtual displays) have no name, or an empty one:
+            clean_name = ''.join(chr(c) for c in (w.UserFriendlyName or []) if c != 0).strip()
+            pnp_id = w.InstanceName.split('\\')[1] # Extracts the unique hardware ID
+        except (AttributeError, IndexError, TypeError, ValueError):
+            continue
+        if clean_name:
+            wmi_names[pnp_id] = clean_name
     return wmi_names
 
 def get_displays():

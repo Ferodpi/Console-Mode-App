@@ -19,6 +19,14 @@ try:
 except NotImplementedError as error:
     backend = None
     BACKEND_ERROR = str(error)
+except Exception as error: # Anything else that breaks while loading (e.g. a missing pip package) also gets a popup instead of a silent crash
+    backend = None
+    BACKEND_ERROR = (
+        "Console Mode couldn't load the part that talks to your system.\n\n"
+        f'Details: {type(error).__name__}: {error}'
+    )
+    if isinstance(error, ImportError):
+        BACKEND_ERROR += '\n\nIf you are running from source, install the requirements with:\n\npip install -r requirements.txt'
 
 # Set path to save settings:
 if getattr(sys, 'frozen', False):
@@ -409,9 +417,11 @@ current_display = 'Unknown'
 
 for index, m in enumerate(monitors, start=1):
     display_name = backend.get_display_name(m, index)
-
     display_label = backend.get_display_label(m, index)
-    display_entry = f'{display_name} [{display_label}] ({m.width}x{m.height})'
+    if display_name == display_label:
+        display_entry = f'{display_label} ({m.width}x{m.height})' # No friendly name: e.g. "Display 1 (1920x1080)"
+    else:
+        display_entry = f'{display_name} [{display_label}] ({m.width}x{m.height})' # e.g. "DELL U2415 [Display 1] (1920x1200)"
     monitor_options.append(display_entry)
     display_map[display_entry] = m.name
 
