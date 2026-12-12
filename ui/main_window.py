@@ -12,6 +12,9 @@ from ui.widgets import (
     create_section_label, fit_window_to_content, load_icon, set_window_icon
 )
 
+# First option of every device dropdown: Apply leaves that device as it is (the default when nothing is saved):
+KEEP_CURRENT = 'Keep current'
+
 # Main window:
 class MainWindow(ctk.CTk):
     """The Console Mode window: device cards, options, and the Apply/Revert buttons"""
@@ -48,13 +51,13 @@ class MainWindow(ctk.CTk):
 
         # Devices (current output + target selector for each one):
         create_section_label(content, 'DEVICES', top_padding=24)
-        self.current_display_label, self.display_dropdown = create_device_card(content, 'display', 'Display', current_display, monitor_options)
-        self.current_speaker_label, self.speaker_dropdown = create_device_card(content, 'speaker', 'Speaker', current_speaker, speaker_options)
+        self.current_display_label, self.display_dropdown = create_device_card(content, 'display', 'Display', current_display, [KEEP_CURRENT] + monitor_options)
+        self.current_speaker_label, self.speaker_dropdown = create_device_card(content, 'speaker', 'Speaker', current_speaker, [KEEP_CURRENT] + speaker_options)
         # Microphone support later is one more line (the 'mic' icon is already in assets):
-        # self.current_mic_label, self.mic_dropdown = create_device_card(content, 'mic', 'Microphone', current_mic, mic_options)
+        # self.current_mic_label, self.mic_dropdown = create_device_card(content, 'mic', 'Microphone', current_mic, [KEEP_CURRENT] + mic_options)
 
-        self.display_dropdown.set(monitor_options[0])
-        self.speaker_dropdown.set(speaker_options[0])
+        self.display_dropdown.set(KEEP_CURRENT)
+        self.speaker_dropdown.set(KEEP_CURRENT)
 
         # Options:
         self.remember_var = ctk.StringVar(value='off')
@@ -83,9 +86,9 @@ class MainWindow(ctk.CTk):
     # Saved settings:
     def load_saved_choices(self, saved):
         """Puts the choices from settings.json (a dictionary) back into the dropdowns and switches"""
-        if saved.get('display') in self.monitor_options:
+        if saved.get('display') in self.monitor_options + [KEEP_CURRENT]:
             self.display_dropdown.set(saved['display'])
-        if saved.get('speaker') in self.speaker_options:
+        if saved.get('speaker') in self.speaker_options + [KEEP_CURRENT]:
             self.speaker_dropdown.set(saved['speaker'])
 
         self.remember_var.set(saved.get('remember', 'off'))
@@ -119,20 +122,10 @@ class MainWindow(ctk.CTk):
         """The steps of Apply; every problem is added to `problems` instead of stopping"""
         target_display = self.display_dropdown.get()
         target_speaker = self.speaker_dropdown.get()
-        target_display_id = self.display_map[target_display]
+        big_picture, big_picture_screen = check_big_picture() # Read before anything changes
 
-        # Read what the system is using right now, before anything changes (this is what Revert will go back to):
-        display_before = read_current(backend.get_primary_display)
-        speaker_before = read_current(backend.get_default_speaker)
-        big_picture, big_picture_screen = check_big_picture()
-
-        display_switched = switch_device('display', target_display, backend.set_display, target_display_id, problems)
-        if display_switched:
-            self.current_display_label.configure(text=target_display)
-            remember_for_revert(self.revert_state, 'display', display_before, target_display_id)
-        if switch_device('audio device', target_speaker, backend.set_speaker, self.speaker_map[target_speaker], problems):
-            self.current_speaker_label.configure(text=target_speaker)
-            remember_for_revert(self.revert_state, 'speaker', speaker_before, self.speaker_map[target_speaker])
+        display_result, target_display_id = self.apply_device('display', 'display', self.display_dropdown, self.display_map, backend.get_primary_display, backend.set_display, self.current_display_label, problems)
+        self.apply_device('speaker', 'audio device', self.speaker_dropdown, self.speaker_map, backend.get_default_speaker, backend.set_speaker, self.current_speaker_label, problems)
 
         # Remember choices logic:
         if self.remember_var.get() == 'on':
@@ -154,15 +147,15 @@ class MainWindow(ctk.CTk):
 
         # Big Picture logic:
         big_picture_decided = 'opened_big_picture' in self.revert_state or 'big_picture_display' in self.revert_state # Only the first change decides what Revert does
-        if not display_switched:
+        if display_result == 'failed':
             # Don't open or move Big Picture onto a screen that couldn't be switched:
             if big_picture == 'open':
                 problems.append("Big Picture wasn't moved because the display couldn't be switched.")
             elif self.steam_var.get() == 'on':
                 problems.append("Big Picture wasn't opened because the display couldn't be switched.")
         elif big_picture == 'open':
-            # Already open: it follows the new screen, whether or not the Steam option is on
-            if big_picture_screen != target_display_id:
+            # Already open: it follows the new screen, whether or not the Steam option is on (Keep current leaves it where it is)
+            if display_result == 'switched' and big_picture_screen != target_display_id:
                 try:
                     backend.move_big_picture(target_display_id)
                     if not big_picture_decided:
@@ -170,10 +163,24 @@ class MainWindow(ctk.CTk):
                 except Exception as error:
                     problems.append(f"Big Picture couldn't be moved to the new screen: {error}")
         elif self.steam_var.get() == 'on':
+            # With Keep current it opens on the screen that's in use right now:
             if run_steam_step(backend.launch_steam, "Steam wasn't found, so Big Picture couldn't be opened. Install Steam or turn off the Steam Big Picture option.", problems):
                 if big_picture == 'closed' and not big_picture_decided:
                     self.revert_state['opened_big_picture'] = True # Apply opened it: Revert closes it
                 # If the check couldn't tell ('unknown'), Big Picture may have been open already, so Revert leaves it alone
+
+    def apply_device(self, revert_key, kind, dropdown, device_map, get_function, set_function, current_label, problems):
+        """Switches one device (display, speaker, later microphone) to its dropdown choice. Returns (result, device ID): result is 'kept', 'switched' or 'failed'"""
+        target = dropdown.get()
+        if target == KEEP_CURRENT:
+            return 'kept', None
+        target_id = device_map[target]
+        before = read_current(get_function) # What Revert will go back to, read before the switch
+        if not switch_device(kind, target, set_function, target_id, problems):
+            return 'failed', target_id
+        current_label.configure(text=target)
+        remember_for_revert(self.revert_state, revert_key, before, target_id)
+        return 'switched', target_id
 
     def revert(self):
         """Puts back the display and speaker from before the first Apply. Closes Big Picture if Apply opened it, or moves it back if Apply moved it"""
