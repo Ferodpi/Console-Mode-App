@@ -46,8 +46,9 @@ def show_error_window(message, title="Can't start Console Mode", parent=None):
     else:
         # Center it over the app and wait until it's closed:
         window.update_idletasks()
-        x = parent.winfo_rootx() + (parent.winfo_width() - window.winfo_width()) // 2
-        y = parent.winfo_rooty() + (parent.winfo_height() - window.winfo_height()) // 3
+        # Uses the popup's requested size: on Windows it's still hidden here, so its real size isn't known yet
+        x = parent.winfo_rootx() + (parent.winfo_width() - window.winfo_reqwidth()) // 2
+        y = parent.winfo_rooty() + (parent.winfo_height() - window.winfo_reqheight()) // 2
         window.geometry(f'+{x}+{y}') # Can be negative: on Windows, screens left of or above the primary one have negative positions
         window.after(10, window.grab_set) # Blocks clicks on the main window while the popup is open
         window.focus_force()
