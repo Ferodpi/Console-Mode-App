@@ -3,12 +3,12 @@ import customtkinter as ctk # Creates GUI
 
 # Local modules:
 import backend
-from actions import check_big_picture, friendly_name, read_current, remember_for_revert, run_steam_step, switch_device
+from actions import check_big_picture, friendly_name, read_current, remember_for_revert, run_steam_step, scan_devices, switch_device
 from settings import CONFIG_DIR, delete_settings, save_settings
 from ui.popups import show_error_window
 from ui.theme import COLORS, FONTS, create_fonts
 from ui.widgets import (
-    create_button, create_card, create_device_card, create_option_row,
+    add_hover_border, create_button, create_card, create_device_card, create_option_row,
     create_section_label, fit_window_to_content, load_icon, set_window_icon
 )
 
@@ -48,6 +48,13 @@ class MainWindow(ctk.CTk):
         title_label.pack(anchor='w')
         subtitle_label = ctk.CTkLabel(titles, text='Switch your display and audio in one click', font=FONTS['subtitle'], text_color=COLORS['text_muted'], height=18, anchor='w')
         subtitle_label.pack(anchor='w')
+        refresh_btn = ctk.CTkButton(
+            header, text='', image=load_icon('refresh', 18, COLORS['text_muted']), command=self.refresh_devices,
+            width=42, height=42, corner_radius=10, fg_color=COLORS['field'], hover_color=COLORS['field_hover'],
+            border_width=1, border_color=COLORS['field_border']
+        ) # Rescans screens and speakers (e.g. after plugging in a TV)
+        refresh_btn.pack(side='right')
+        add_hover_border(refresh_btn)
 
         # Devices (current output + target selector for each one):
         create_section_label(content, 'DEVICES', top_padding=24)
@@ -107,6 +114,28 @@ class MainWindow(ctk.CTk):
             dropdown.configure(text_color=COLORS['text_muted'], font=FONTS['body_italic'])
         else:
             dropdown.configure(text_color=COLORS['text'], font=FONTS['body'])
+
+    def refresh_devices(self):
+        """Rescans screens and speakers and rebuilds both dropdowns; a pick that's no longer connected goes back to Keep current"""
+        try:
+            monitor_options, display_map, current_display, speaker_options, speaker_map, current_speaker = scan_devices()
+        except RuntimeError as error:
+            self.report_problems("Couldn't refresh the devices", [f'{error}\n\nThe lists were left as they were.'])
+            return
+
+        # Picks are matched by device ID, not by name ("Display 2" can become "Display 1" when a screen is unplugged):
+        for dropdown, old_map, new_map, new_options in (
+            (self.display_dropdown, self.display_map, display_map, monitor_options),
+            (self.speaker_dropdown, self.speaker_map, speaker_map, speaker_options)
+        ):
+            picked_id = old_map.get(dropdown.get()) # None when Keep current is selected
+            dropdown.configure(values=[KEEP_CURRENT] + new_options)
+            self.set_dropdown(dropdown, friendly_name(new_map, picked_id) if picked_id in new_map.values() else KEEP_CURRENT)
+
+        self.monitor_options, self.display_map = monitor_options, display_map
+        self.speaker_options, self.speaker_map = speaker_options, speaker_map
+        self.current_display_label.configure(text=current_display)
+        self.current_speaker_label.configure(text=current_speaker)
 
     def fit_to_content(self):
         """Makes the window exactly as tall as its content"""

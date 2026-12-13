@@ -7,6 +7,40 @@ import subprocess
 # Local modules:
 import backend
 
+# Device lists (used at startup and by the refresh button):
+def scan_devices():
+    """Reads the connected screens and speakers. Returns (monitor_options, display_map, current_display, speaker_options, speaker_map, current_speaker); raises RuntimeError with a plain-language reason if it can't"""
+    try:
+        monitors = backend.get_displays()
+    except Exception as error:
+        raise RuntimeError(f"Console Mode couldn't read your displays.\n\nDetails: {error}")
+
+    # Build display options and mappings:
+    monitor_options = []
+    display_map = {}
+    current_display = 'Unknown'
+
+    for index, m in enumerate(monitors, start=1):
+        display_name = backend.get_display_name(m, index)
+        display_label = backend.get_display_label(m, index)
+        if display_name == display_label:
+            display_entry = f'{display_label} ({m.width}x{m.height})' # No friendly name: e.g. "Display 1 (1920x1080)"
+        else:
+            display_entry = f'{display_name} [{display_label}] ({m.width}x{m.height})' # e.g. "DELL U2415 [Display 1] (1920x1200)"
+        monitor_options.append(display_entry)
+        display_map[display_entry] = m.name
+
+        if m.is_primary:
+            current_display = display_entry
+
+    # Get audio devices:
+    try:
+        speaker_options, speaker_map, current_speaker, _ = backend.get_audio_devices()
+    except Exception as error:
+        raise RuntimeError(f"Console Mode couldn't read your audio devices.\n\nDetails: {error}")
+
+    return monitor_options, display_map, current_display, speaker_options, speaker_map, current_speaker
+
 # Revert memory (kept only while the app is open; closing the app forgets it):
 def read_current(get_function):
     """Asks the system what it is using right now; returns None if it can't tell"""
@@ -34,7 +68,7 @@ def switch_device(kind, friendly_name, set_function, device_id, problems):
     except backend.DeviceUnavailableError:
         problems.append(
             f'The {kind} "{friendly_name}" is no longer available. '
-            'It may have been unplugged, turned off or renamed. Reopen Console Mode to refresh the list.'
+            'It may have been unplugged, turned off or renamed. Click refresh (top right) to update the list.'
         )
     except FileNotFoundError as error:
         missing = os.path.basename(error.filename or str(error))
