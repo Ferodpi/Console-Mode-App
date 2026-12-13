@@ -13,6 +13,7 @@ from pycaw.constants import ERole
 # Local modules:
 from .errors import BigPictureCheckError, DeviceUnavailableError
 
+# Startup check:
 def check_dependencies():
     """Returns the missing tools (always empty on Windows: displays and audio use Windows' own APIs)"""
     return []
@@ -26,6 +27,15 @@ class DISPLAY_DEVICE(ctypes.Structure):
         ('StateFlags', ctypes.c_uint32),
         ('DeviceID', ctypes.c_wchar*128),
         ('DeviceKey', ctypes.c_wchar*128)
+    ]
+
+class MONITORINFOEX(ctypes.Structure):
+    _fields_ = [
+        ('cbSize', ctypes.c_uint32),
+        ('rcMonitor', ctypes.c_long * 4), # left, top, right, bottom
+        ('rcWork', ctypes.c_long * 4),
+        ('dwFlags', ctypes.c_uint32),
+        ('szDevice', ctypes.c_wchar * 32)
     ]
 
 # Windows display API (CCD) structures, used to change the primary display:
@@ -147,13 +157,25 @@ def get_display_name(monitor, index):
         return wmi_names.get(pnp_id, f'Display {index}')
     except IndexError:
         return f'Display {index}'
-    
+
 def get_primary_display():
     """Returns the name of the current primary display (e.g. '\\\\.\\DISPLAY1'), or None if there isn't one"""
     for monitor in get_monitors():
         if monitor.is_primary:
             return monitor.name
     return None
+
+def get_source_gdi_name(mode):
+    """Returns the Windows name (e.g. '\\\\.\\DISPLAY1') of a CCD source mode"""
+    DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME = 1
+    request = DISPLAYCONFIG_SOURCE_DEVICE_NAME()
+    request.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME
+    request.size = ctypes.sizeof(request)
+    request.adapterId = mode.adapterId
+    request.id = mode.id
+    if ctypes.windll.user32.DisplayConfigGetDeviceInfo(ctypes.byref(request)) != 0:
+        return ''
+    return request.viewGdiDeviceName
 
 # Speaker functions:
 def get_audio_devices():
@@ -181,30 +203,17 @@ def get_audio_devices():
         speaker_map[friendly_name] = device_id
 
     # Check for primary:
-    default_speaker = enumerator.GetDefaultAudioEndpoint(AUDIO_RENDER, AUDIO_ACTIVE)
-    current_speaker_raw = default_speaker.GetId()
-    # Reverse lookup the disctionary to get UI name:
-    current_speaker = next(name for name, id in speaker_map.items() if id == current_speaker_raw)
+    current_speaker_raw = get_default_speaker()
+    # Reverse lookup the dictionary to get UI name:
+    current_speaker = next((name for name, id in speaker_map.items() if id == current_speaker_raw), 'Unknown')
     return speaker_options, speaker_map, current_speaker
 
 def get_default_speaker():
     """Returns the ID of the current default playback device"""
     enumerator = AudioUtilities.GetDeviceEnumerator()
-    return enumerator.GetDefaultAudioEndpoint(0, 1).GetId() # Playback device, console role
+    return enumerator.GetDefaultAudioEndpoint(0, 1).GetId() # Playback device, media role
 
 # Button functions:
-def get_source_gdi_name(mode):
-    """Returns the Windows name (e.g. '\\\\.\\DISPLAY1') of a CCD source mode"""
-    DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME = 1
-    request = DISPLAYCONFIG_SOURCE_DEVICE_NAME()
-    request.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME
-    request.size = ctypes.sizeof(request)
-    request.adapterId = mode.adapterId
-    request.id = mode.id
-    if ctypes.windll.user32.DisplayConfigGetDeviceInfo(ctypes.byref(request)) != 0:
-        return ''
-    return request.viewGdiDeviceName
-
 def set_display(display):
     """Sets the given monitor as the primary display"""
     # Make sure the monitor is still connected:
@@ -317,15 +326,6 @@ def _find_big_picture_window():
 
     user32.EnumWindows(check, 0)
     return found[0] if found else None
-
-class MONITORINFOEX(ctypes.Structure):
-    _fields_ = [
-        ('cbSize', ctypes.c_uint32),
-        ('rcMonitor', ctypes.c_long * 4), # left, top, right, bottom
-        ('rcWork', ctypes.c_long * 4),
-        ('dwFlags', ctypes.c_uint32),
-        ('szDevice', ctypes.c_wchar * 32)
-    ]
 
 def get_big_picture_display():
     """Returns the monitor Big Picture is on right now (e.g. '\\\\.\\DISPLAY2'), or None if it isn't open.

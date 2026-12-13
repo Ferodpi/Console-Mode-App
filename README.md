@@ -1,4 +1,4 @@
-## CONSOLE MODE APP
+# Console Mode App
 
 ![Console Mode Screenshot](Screenshots/Screenshot_1.png)
 
@@ -21,6 +21,9 @@ No extra downloads needed: the display and audio are switched through Windows' o
 
 Notes:
 - The audio switch sets the new device as default for every role, including communications (e.g. Discord and calls), not only media.
+- Friendly monitor names come from Windows (WMI). Screens without one show as "Display 1", "Display 2"...
+- Only screens that are turned on and audio outputs that are active are listed.
+- If Big Picture is already open, 'Apply' finds Steam's window and moves it to the new screen, and 'Revert' moves it back.
 
 #### If running from source:
 - Python 3.13 (or newer)
@@ -78,7 +81,7 @@ python -m backend
 ```
 
 ## Usage
-- Launch the app and select your target gaming display and audio output.
+- Launch the app and select your target gaming display and audio output. Each selector starts on 'Keep current', so 'Apply' only switches what you pick.
 - Toggle whether to remember your choices or auto-launch Steam. With 'Remember choices' on, 'Apply' saves your selection to `settings.json` in your settings folder (`%APPDATA%\Console Mode App` on Windows, `~/.config/Console Mode App` on Linux), so it works wherever the app is. Turning it off deletes that file right away. A `settings.json` left next to the app by an older version is moved there automatically. To remove the app completely, delete that folder too.
 - Click 'Apply' to switch hardware, then 'Revert' to go back to the setup you had before your first 'Apply'. If Big Picture is already open, 'Apply' moves it to the new screen (even with the Steam option off) and 'Revert' moves it back. If the display can't be switched, Big Picture is neither opened nor moved. 'Revert' is greyed out when there is nothing to undo, and it forgets everything when you close the app: after reopening it, pick your usual setup and click 'Apply' instead.
 - If a display or audio device can't be switched (for example it was unplugged or renamed after the app opened), a popup tells you which one failed and why. Click 'Refresh devices' (top right) to update the device lists after plugging in or unplugging a screen or speaker; a short notice under the button shows how many devices were added and removed. A selected device that is no longer connected goes back to 'Keep current'.
@@ -89,7 +92,9 @@ python -m backend
 - Automatically detects playback devices.
 - Switches the primary display.
 - Changes the default audio device.
+- No third-party tools on Windows: everything goes through Windows' own APIs.
 - Saves user preferences.
+- 'Refresh devices' button to rescan screens and speakers without restarting the app.
 - Optionally launches Steam Big Picture on the selected display, and moves an already open Big Picture there.
 - Restores the display and audio configuration from before the first 'Apply' with a single click, even after several 'Apply' in a row.
 - 'Revert' also takes care of Big Picture: if 'Apply' opened it, 'Revert' closes it (only Big Picture, not Steam); if 'Apply' moved it, 'Revert' moves it back. If the app can't tell whether Big Picture was already open, 'Revert' leaves it alone.

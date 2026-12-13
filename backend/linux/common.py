@@ -8,6 +8,7 @@ from collections import namedtuple
 # Local modules:
 from ..errors import DeviceUnavailableError
 
+# Screen info (same fields as screeninfo's monitors on Windows):
 Monitor = namedtuple('Monitor', ['name', 'width', 'height', 'is_primary'])
 
 # Command line tools the app can't work without, and how to get them (shown in the startup popup):
@@ -27,7 +28,7 @@ def load_display_models():
     global display_models
     display_models = {}
     # Get friendly monitor names (ddcutil not required):
-    try: 
+    try:
         result = subprocess.run(
             ['ddcutil', 'detect', '--brief'],
             capture_output = True,
@@ -60,6 +61,7 @@ def get_display_label(monitor, index):
     """Returns the label that identifies a monitor in the UI"""
     return monitor.name
 
+# Speaker functions:
 def _pactl(*args):
     """Runs pactl in English (its text output is translated otherwise) and returns what it printed"""
     result = subprocess.run(

@@ -52,6 +52,7 @@ REQUIRED_TOOLS = {
     'kscreen-doctor': 'switches the primary display. It comes with KDE Plasma\'s screen settings: install the "kscreen" package (and "libkscreen" if your distro splits it).',
 }
 
+# Monitor functions:
 def _read_outputs():
     """Returns KDE's list of outputs (screens) as reported by kscreen-doctor"""
     result = subprocess.run(
@@ -121,7 +122,7 @@ def _kwin_call(path, interface, method, *args):
         check = True
     )
     return result.stdout.strip()
- 
+
 def _run_kwin_script(name, file_name, source):
     """Saves `source` as a KWin script in ~/.cache/console_mode/, then loads and runs it under `name`"""
 
@@ -155,15 +156,15 @@ def arm_big_picture_mover():
     # Remove any previous copy, then load and run the new one:
     disarm_big_picture_mover()
     _run_kwin_script(BIG_PICTURE_SCRIPT_NAME, 'big_picture_mover.js', BIG_PICTURE_SCRIPT)
- 
+
 def disarm_big_picture_mover():
     """Unloads the Big Picture KWin script if it is loaded"""
     _unload_kwin_script(BIG_PICTURE_SCRIPT_NAME)
- 
+
 def launch_steam():
     """Launches Steam on Big Picture mode and moves it to the primary display"""
     global mover_timer
- 
+
     # Arm the mover before Steam starts, so it is listening when the window appears:
     try:
         arm_big_picture_mover()
@@ -177,16 +178,15 @@ def launch_steam():
         mover_timer = threading.Timer(BIG_PICTURE_SCRIPT_SECONDS, disarm_big_picture_mover)
         mover_timer.daemon = True
         mover_timer.start()
- 
+
         # Also unload it if the app is closed before the timer ends:
         atexit.unregister(disarm_big_picture_mover)
         atexit.register(disarm_big_picture_mover)
- 
+
     _launch_steam()
- 
+
 def close_bigPicture():
     """Closes Big Picture and unloads the mover"""
- 
     if mover_timer:
         mover_timer.cancel()
     disarm_big_picture_mover()
