@@ -5,7 +5,7 @@ import customtkinter as ctk # Creates GUI
 import backend
 from actions import check_big_picture, friendly_name, read_current, remember_for_revert, run_steam_step, scan_devices, switch_device
 from settings import CONFIG_DIR, delete_settings, save_settings
-from ui.popups import show_error_window
+from ui.popups import show_error_window, show_toast
 from ui.theme import COLORS, FONTS, create_fonts
 from ui.widgets import (
     create_button, create_card, create_device_card, create_option_row,
@@ -48,8 +48,8 @@ class MainWindow(ctk.CTk):
         title_label.pack(anchor='w')
         subtitle_label = ctk.CTkLabel(titles, text='Switch your display and audio in one click', font=FONTS['subtitle'], text_color=COLORS['text_muted'], height=18, anchor='w')
         subtitle_label.pack(anchor='w')
-        refresh_btn = create_button(header, 'Refresh devices', 'refresh', COLORS['text_muted'], self.refresh_devices, width=180) # Rescans screens and speakers (e.g. after plugging in a TV)
-        refresh_btn.pack(side='right')
+        self.refresh_btn = create_button(header, 'Refresh devices', 'refresh', COLORS['text_muted'], self.refresh_devices, width=180) # Rescans screens and speakers (e.g. after plugging in a TV)
+        self.refresh_btn.pack(side='right')
 
         # Devices (current output + target selector for each one):
         create_section_label(content, 'DEVICES', top_padding=24)
@@ -126,6 +126,11 @@ class MainWindow(ctk.CTk):
             picked_id = old_map.get(dropdown.get()) # None when Keep current is selected
             dropdown.configure(values=[KEEP_CURRENT] + new_options)
             self.set_dropdown(dropdown, friendly_name(new_map, picked_id) if picked_id in new_map.values() else KEEP_CURRENT)
+
+        # Feedback under the button (counted by device ID, screens and speakers together):
+        old_ids = set(self.display_map.values()) | set(self.speaker_map.values())
+        new_ids = set(display_map.values()) | set(speaker_map.values())
+        show_toast(self.refresh_btn, f'Devices refreshed\n{len(new_ids - old_ids)} added, {len(old_ids - new_ids)} removed')
 
         self.monitor_options, self.display_map = monitor_options, display_map
         self.speaker_options, self.speaker_map = speaker_options, speaker_map

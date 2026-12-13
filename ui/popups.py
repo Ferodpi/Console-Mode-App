@@ -21,8 +21,6 @@ def show_error_window(message, title="Can't start Console Mode", parent=None):
     window.title('Console Mode')
     window.resizable(False, False)
     set_window_icon(window)
-    if parent is not None and sys.platform == 'win32':
-        window.after(250, lambda: set_window_icon(window)) # On Windows, CTkToplevel can put its own icon back 200 ms after opening, so set ours again after that
 
     content = ctk.CTkFrame(window, fg_color='transparent')
     content.pack(fill='both', expand=True, padx=24, pady=22)
@@ -50,10 +48,29 @@ def show_error_window(message, title="Can't start Console Mode", parent=None):
         window.update_idletasks()
         x = parent.winfo_rootx() + (parent.winfo_width() - window.winfo_width()) // 2
         y = parent.winfo_rooty() + (parent.winfo_height() - window.winfo_height()) // 3
-        window.geometry(f'+{max(x, 0)}+{max(y, 0)}')
+        window.geometry(f'+{x}+{y}') # Can be negative: on Windows, screens left of or above the primary one have negative positions
         window.after(10, window.grab_set) # Blocks clicks on the main window while the popup is open
         window.focus_force()
         parent.wait_window(window)
+
+def show_toast(anchor, message, duration_ms=2000):
+    """Small dark notice right under `anchor` (e.g. the refresh button) that closes itself after `duration_ms`; it has no buttons"""
+    window = anchor.winfo_toplevel()
+    if getattr(window, 'toast', None) is not None:
+        window.toast.destroy() # Only one notice at a time (e.g. refresh clicked twice quickly)
+    toast = ctk.CTkFrame(window, fg_color=COLORS['card'], border_width=1, border_color=COLORS['card_border'], corner_radius=10)
+    label = ctk.CTkLabel(toast, text=message, font=ctk.CTkFont(size=12), text_color=COLORS['text_muted'], justify='left', anchor='w')
+    label.pack(padx=14, pady=8)
+    toast.place(in_=anchor, relx=1, rely=1, y=6, anchor='ne') # Right edge lined up with the button, just below it
+    toast.lift()
+    window.toast = toast
+
+    def close():
+        if toast.winfo_exists():
+            toast.destroy()
+        if getattr(window, 'toast', None) is toast:
+            window.toast = None
+    toast.after(duration_ms, close)
 
 def exit_with_error(message, title="Can't start Console Mode"):
     """Shows `message` in the terminal and in a popup, then closes the app"""

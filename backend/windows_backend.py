@@ -71,6 +71,7 @@ def _get_wmi_names():
 
 def get_displays():
     """Returns the list of connected monitors"""
+    _get_wmi_names.cache_clear() # Reads the friendly names again on every scan, so screens plugged in after startup get theirs too
     return get_monitors()
 
 def get_display_label(monitor, index):
