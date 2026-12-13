@@ -5,7 +5,8 @@ if __name__ == '__main__':
     print('Displays:')
     monitors = get_displays()
     for index, monitor in enumerate(monitors, start=1):
-        print(index, get_display_name(monitor, index), monitor.width, monitor.height)
+        marker = ' (current)' if monitor.is_primary else ''
+        print(index, get_display_name(monitor, index) + marker, monitor.width, monitor.height)
 
     print('\nSpeakers:')
     speaker_options, speaker_map, current_speaker, _ = get_audio_devices()

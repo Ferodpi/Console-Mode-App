@@ -6,11 +6,28 @@ import tkinter as tk
 
 # Third party Libraries (pip installs):
 import customtkinter as ctk # Creates GUI
+from customtkinter.windows.widgets.scaling.scaling_base_class import CTkScalingBaseClass # Patched below for the scaling fix
 from PIL import Image # Loads and recolors the icons (pip install pillow)
 
 # Local modules:
 from paths import ASSETS_DIR
 from ui.theme import COLORS, FONTS, WINDOW_WIDTH
+
+# customtkinter 6.0.0 scaling fix (Windows at 125%, 150%...):
+# 6.0.0 cuts the decimals off every scaled size (12.5 px -> 12), so frames end up 1-2 px too small:
+# the options divider disappears and the dropdown borders get cut. These round halves up like 5.2.2 did.
+def scale_size(self, value):
+    """Scales a widget size up to the screen scaling, rounding whole numbers instead of cutting them"""
+    scaling = self._CTkScalingBaseClass__widget_scaling
+    return value * scaling if isinstance(value, float) else int(value * scaling + 0.5)
+
+def unscale_size(self, value):
+    """Turns a screen size back into an unscaled widget size, rounding whole numbers instead of cutting them"""
+    scaling = self._CTkScalingBaseClass__widget_scaling
+    return value / scaling if isinstance(value, float) else int(value / scaling + 0.5)
+
+CTkScalingBaseClass._apply_widget_scaling = scale_size
+CTkScalingBaseClass._reverse_widget_scaling = unscale_size
 
 # UI helpers:
 def load_icon(name, size, color=None):
