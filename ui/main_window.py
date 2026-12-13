@@ -8,7 +8,7 @@ from settings import CONFIG_DIR, delete_settings, save_settings
 from ui.popups import show_error_window
 from ui.theme import COLORS, FONTS, create_fonts
 from ui.widgets import (
-    add_hover_border, create_button, create_card, create_device_card, create_option_row,
+    create_button, create_card, create_device_card, create_option_row,
     create_section_label, fit_window_to_content, load_icon, set_window_icon
 )
 
@@ -48,13 +48,8 @@ class MainWindow(ctk.CTk):
         title_label.pack(anchor='w')
         subtitle_label = ctk.CTkLabel(titles, text='Switch your display and audio in one click', font=FONTS['subtitle'], text_color=COLORS['text_muted'], height=18, anchor='w')
         subtitle_label.pack(anchor='w')
-        refresh_btn = ctk.CTkButton(
-            header, text='', image=load_icon('refresh', 18, COLORS['text_muted']), command=self.refresh_devices,
-            width=42, height=42, corner_radius=10, fg_color=COLORS['field'], hover_color=COLORS['field_hover'],
-            border_width=1, border_color=COLORS['field_border']
-        ) # Rescans screens and speakers (e.g. after plugging in a TV)
+        refresh_btn = create_button(header, 'Refresh devices', 'refresh', COLORS['text_muted'], self.refresh_devices, width=180) # Rescans screens and speakers (e.g. after plugging in a TV)
         refresh_btn.pack(side='right')
-        add_hover_border(refresh_btn)
 
         # Devices (current output + target selector for each one):
         create_section_label(content, 'DEVICES', top_padding=24)

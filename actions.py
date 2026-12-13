@@ -68,7 +68,7 @@ def switch_device(kind, friendly_name, set_function, device_id, problems):
     except backend.DeviceUnavailableError:
         problems.append(
             f'The {kind} "{friendly_name}" is no longer available. '
-            'It may have been unplugged, turned off or renamed. Click refresh (top right) to update the list.'
+            "It may have been unplugged, turned off or renamed. Click 'Refresh devices' (top right) to update the list."
         )
     except FileNotFoundError as error:
         missing = os.path.basename(error.filename or str(error))
