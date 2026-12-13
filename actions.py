@@ -35,7 +35,7 @@ def scan_devices():
 
     # Get audio devices:
     try:
-        speaker_options, speaker_map, current_speaker, _ = backend.get_audio_devices()
+        speaker_options, speaker_map, current_speaker = backend.get_audio_devices()
     except Exception as error:
         raise RuntimeError(f"Console Mode couldn't read your audio devices.\n\nDetails: {error}")
 

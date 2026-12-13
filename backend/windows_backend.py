@@ -1,38 +1,21 @@
 # Built-in Python libraries:
 import ctypes
 import os
-import subprocess # Runs external calls (.exe)
-import sys
+import subprocess # Runs external calls (Steam, tasklist)
 import time # Waits for the screen layout to settle before moving Big Picture
 from functools import lru_cache
 
 # Third party Libraries (pip installs):
 from screeninfo import get_monitors
 from pycaw.pycaw import AudioUtilities
+from pycaw.constants import ERole
 
 # Local modules:
 from .errors import BigPictureCheckError, DeviceUnavailableError
 
-# Set path to dependencies:
-if getattr(sys,'frozen', False):
-    # Runs only if compiled as an .exe file
-    BASE_DIR = os.path.dirname(sys.executable)
-else:
-    # Runs only as .py code
-    BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
-# Dependencies path:
-MULTIMONITOR_PATH = os.path.join(BASE_DIR, 'MultiMonitorTool.exe')
-SOUNDVOLUMEVIEW_PATH = os.path.join(BASE_DIR, 'SoundVolumeView.exe')
-
 def check_dependencies():
-    """Returns a 'tool: how to get it' line for every NirSoft tool missing next to the app (empty list = all good)"""
-    missing = []
-    for path, job in ((MULTIMONITOR_PATH, 'switches the primary display'), (SOUNDVOLUMEVIEW_PATH, 'switches the audio output')):
-        if not os.path.exists(path):
-            name = os.path.basename(path)
-            missing.append(f'{name}: {job}. Download it for free from nirsoft.net and put {name} in {BASE_DIR}')
-    return missing
+    """Returns the missing tools (always empty on Windows: displays and audio use Windows' own APIs)"""
+    return []
 
 # Windows API structures:
 class DISPLAY_DEVICE(ctypes.Structure):
@@ -43,6 +26,71 @@ class DISPLAY_DEVICE(ctypes.Structure):
         ('StateFlags', ctypes.c_uint32),
         ('DeviceID', ctypes.c_wchar*128),
         ('DeviceKey', ctypes.c_wchar*128)
+    ]
+
+# Windows display API (CCD) structures, used to change the primary display:
+class LUID(ctypes.Structure):
+    _fields_ = [('LowPart', ctypes.c_uint32), ('HighPart', ctypes.c_int32)]
+
+class DISPLAYCONFIG_PATH_SOURCE_INFO(ctypes.Structure):
+    _fields_ = [
+        ('adapterId', LUID),
+        ('id', ctypes.c_uint32),
+        ('modeInfoIdx', ctypes.c_uint32),
+        ('statusFlags', ctypes.c_uint32)
+    ]
+
+class DISPLAYCONFIG_PATH_TARGET_INFO(ctypes.Structure):
+    _fields_ = [
+        ('adapterId', LUID),
+        ('id', ctypes.c_uint32),
+        ('modeInfoIdx', ctypes.c_uint32),
+        ('outputTechnology', ctypes.c_uint32),
+        ('rotation', ctypes.c_uint32),
+        ('scaling', ctypes.c_uint32),
+        ('refreshRate', ctypes.c_uint32 * 2), # Numerator, denominator
+        ('scanLineOrdering', ctypes.c_uint32),
+        ('targetAvailable', ctypes.c_int32),
+        ('statusFlags', ctypes.c_uint32)
+    ]
+
+class DISPLAYCONFIG_PATH_INFO(ctypes.Structure):
+    _fields_ = [
+        ('sourceInfo', DISPLAYCONFIG_PATH_SOURCE_INFO),
+        ('targetInfo', DISPLAYCONFIG_PATH_TARGET_INFO),
+        ('flags', ctypes.c_uint32)
+    ]
+
+class DISPLAYCONFIG_SOURCE_MODE(ctypes.Structure):
+    _fields_ = [
+        ('width', ctypes.c_uint32),
+        ('height', ctypes.c_uint32),
+        ('pixelFormat', ctypes.c_uint32),
+        ('x', ctypes.c_int32), # Position of the screen's top-left corner on the desktop
+        ('y', ctypes.c_int32)
+    ]
+
+class DISPLAYCONFIG_MODE_UNION(ctypes.Union):
+    _fields_ = [
+        ('sourceMode', DISPLAYCONFIG_SOURCE_MODE),
+        ('raw', ctypes.c_uint64 * 6) # Other mode types (target, desktop image) only need the space kept
+    ]
+
+class DISPLAYCONFIG_MODE_INFO(ctypes.Structure):
+    _fields_ = [
+        ('infoType', ctypes.c_uint32),
+        ('id', ctypes.c_uint32),
+        ('adapterId', LUID),
+        ('mode', DISPLAYCONFIG_MODE_UNION)
+    ]
+
+class DISPLAYCONFIG_SOURCE_DEVICE_NAME(ctypes.Structure):
+    _fields_ = [
+        ('type', ctypes.c_uint32),
+        ('size', ctypes.c_uint32),
+        ('adapterId', LUID),
+        ('id', ctypes.c_uint32),
+        ('viewGdiDeviceName', ctypes.c_wchar * 32) # e.g. '\\\\.\\DISPLAY1', the same name screeninfo gives
     ]
 
 # Monitor functions:
@@ -116,7 +164,7 @@ def get_audio_devices():
     devices = enumerator.EnumAudioEndpoints(AUDIO_RENDER, AUDIO_ACTIVE)
 
     speaker_options = []
-    speaker_map = {} # Dictionary to map UI names to SoundVolumeView Hardware IDs
+    speaker_map = {} # Dictionary to map UI names to Windows audio device IDs
     for i in range(devices.GetCount()):
         device = devices.Item(i)
         friendly_name = AudioUtilities.CreateDevice(device).FriendlyName
@@ -137,7 +185,7 @@ def get_audio_devices():
     current_speaker_raw = default_speaker.GetId()
     # Reverse lookup the disctionary to get UI name:
     current_speaker = next(name for name, id in speaker_map.items() if id == current_speaker_raw)
-    return speaker_options, speaker_map, current_speaker, current_speaker_raw
+    return speaker_options, speaker_map, current_speaker
 
 def get_default_speaker():
     """Returns the ID of the current default playback device"""
@@ -145,14 +193,62 @@ def get_default_speaker():
     return enumerator.GetDefaultAudioEndpoint(0, 1).GetId() # Playback device, console role
 
 # Button functions:
+def get_source_gdi_name(mode):
+    """Returns the Windows name (e.g. '\\\\.\\DISPLAY1') of a CCD source mode"""
+    DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME = 1
+    request = DISPLAYCONFIG_SOURCE_DEVICE_NAME()
+    request.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME
+    request.size = ctypes.sizeof(request)
+    request.adapterId = mode.adapterId
+    request.id = mode.id
+    if ctypes.windll.user32.DisplayConfigGetDeviceInfo(ctypes.byref(request)) != 0:
+        return ''
+    return request.viewGdiDeviceName
+
 def set_display(display):
     """Sets the given monitor as the primary display"""
     # Make sure the monitor is still connected:
     if display not in [monitor.name for monitor in get_monitors()]:
         raise DeviceUnavailableError(display)
-    if not os.path.exists(MULTIMONITOR_PATH):
-        raise FileNotFoundError(MULTIMONITOR_PATH)
-    subprocess.run([MULTIMONITOR_PATH, '/SetPrimary', display], check=True)
+
+    # Read the current layout (screens that are on, and where each one sits):
+    user32 = ctypes.windll.user32
+    QDC_ONLY_ACTIVE_PATHS = 2
+    path_count, mode_count = ctypes.c_uint32(), ctypes.c_uint32()
+    error = user32.GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, ctypes.byref(path_count), ctypes.byref(mode_count))
+    if error != 0:
+        raise OSError(f'reading the screen layout failed (error {error})')
+    paths = (DISPLAYCONFIG_PATH_INFO * path_count.value)()
+    modes = (DISPLAYCONFIG_MODE_INFO * mode_count.value)()
+    error = user32.QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, ctypes.byref(path_count), paths, ctypes.byref(mode_count), modes, None)
+    if error != 0:
+        raise OSError(f'reading the screen layout failed (error {error})')
+
+    # Find the target screen's position. The primary display is always the one at (0, 0):
+    MODE_INFO_TYPE_SOURCE = 1
+    screens = [mode for mode in modes[:mode_count.value] if mode.infoType == MODE_INFO_TYPE_SOURCE]
+    target = next((mode for mode in screens if get_source_gdi_name(mode).lower() == display.lower()), None)
+    if target is None:
+        raise DeviceUnavailableError(display)
+    shift_x, shift_y = target.mode.sourceMode.x, target.mode.sourceMode.y
+    if shift_x == 0 and shift_y == 0:
+        return # Already the primary display
+
+    # Shift every screen by the same amount, so the target lands on (0, 0) and the layout stays the same:
+    for mode in screens:
+        mode.mode.sourceMode.x -= shift_x
+        mode.mode.sourceMode.y -= shift_y
+
+    SDC_USE_SUPPLIED_DISPLAY_CONFIG = 0x20
+    SDC_APPLY = 0x80
+    SDC_SAVE_TO_DATABASE = 0x200 # Keeps the change after a restart, like Windows' Settings
+    SDC_ALLOW_CHANGES = 0x400
+    error = user32.SetDisplayConfig(
+        path_count, paths, mode_count, modes,
+        SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_SAVE_TO_DATABASE | SDC_ALLOW_CHANGES
+    )
+    if error != 0:
+        raise OSError(f'Windows refused the new screen layout (error {error})')
 
 def set_speaker(speaker):
     """Sets the given audio device as the default playback device"""
@@ -161,9 +257,8 @@ def set_speaker(speaker):
     devices = enumerator.EnumAudioEndpoints(0, 1) # Playback devices that are active
     if speaker not in [devices.Item(i).GetId() for i in range(devices.GetCount())]:
         raise DeviceUnavailableError(speaker)
-    if not os.path.exists(SOUNDVOLUMEVIEW_PATH):
-        raise FileNotFoundError(SOUNDVOLUMEVIEW_PATH)
-    subprocess.run([SOUNDVOLUMEVIEW_PATH, '/SetDefault', speaker, 'all'], check=True)
+    # Default for every role (games and media, system sounds, calls), like SoundVolumeView's 'all' did:
+    AudioUtilities.SetDefaultDevice(speaker, roles=[ERole.eConsole, ERole.eMultimedia, ERole.eCommunications])
 
 def launch_steam():
     """Opens Steam Big Picture (Steam starts if it isn't running)"""

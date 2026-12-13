@@ -130,7 +130,7 @@ def get_audio_devices():
          'Unknown'
     )
 
-    return speaker_options, speaker_map, current_speaker, current_speaker_raw
+    return speaker_options, speaker_map, current_speaker
 
 def get_default_speaker():
     """Returns the ID of the current default audio output"""

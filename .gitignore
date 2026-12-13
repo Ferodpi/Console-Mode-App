@@ -11,9 +11,5 @@ __pycache__
 env/
 .venv_linux/
 
-# Ignore external dependencies
-MultiMonitorTool.exe
-SoundVolumeView.exe
-
 # Ignore user-specific local settings
 settings.json

@@ -61,7 +61,7 @@ def _read_outputs():
         check = True
     )
     decoder = json.JSONDecoder()
-    data, end = decoder.raw_decode(result.stdout.lstrip())
+    data = decoder.raw_decode(result.stdout.lstrip())[0] # Only the data is needed, not where it ended
     return data['outputs']
 
 def get_displays():
@@ -186,7 +186,6 @@ def launch_steam():
  
 def close_bigPicture():
     """Closes Big Picture and unloads the mover"""
-    global mover_timer
  
     if mover_timer:
         mover_timer.cancel()
@@ -270,7 +269,6 @@ def get_big_picture_display():
 def move_big_picture(display_name, wait_for_primary=False):
     """Sends the Big Picture window to `display_name` (used by Revert when Big Picture was already open before Apply)
     `wait_for_primary` is only used on Windows; KDE ignores it"""
-    global mover_timer
 
     # Stop the Apply mover first, otherwise it would send Big Picture straight back to the primary display:
     if mover_timer:

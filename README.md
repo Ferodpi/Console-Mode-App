@@ -17,11 +17,7 @@ Support for more desktops and sessions is listed in the [Roadmap](#roadmap).
 
 ### Windows
 
-This application relies on NirSoft's utilities to modify display and audio settings.
-- MultiMonitorTool: Handles display profile switching. [Download from NirSoft](https://www.nirsoft.net/utils/multi_monitor_tool.html).
-- SoundVolumeView: Manages audio device routing. [Download from NirSoft](https://www.nirsoft.net/utils/sound_volume_view.html).
-
-⚠️ **Both executables must be placed in the same folder as 'Console Mode.exe' (prebuilt release) or 'console_mode.py' (running from source).** If either one is missing, the app shows a popup at startup that names it and says where to put it, then closes.
+No extra downloads needed: the display and audio are switched through Windows' own APIs.
 
 Notes:
 - The audio switch sets the new device as default for every role, including communications (e.g. Discord and calls), not only media.
@@ -103,9 +99,8 @@ python -m backend
 
 Planned work, roughly in this order. The goal is to support the desktops and sessions used by the main gaming distributions: Ubuntu, CachyOS, Linux Mint, Fedora, openSUSE, Bazzite and Nobara.
 
-1. **Standalone Windows version**: switch the display and audio through Windows' own APIs instead of NirSoft's tools, so the app works with no extra downloads.
-2. **X11 and Cinnamon support**: Cinnamon is the desktop of Linux Mint and still runs on X11 by default.
-3. **GNOME support**: the default desktop of Ubuntu and Fedora Workstation.
-4. **Microphone support**: switch the default input device alongside the output.
-5. **Saved profiles**: create, save and switch between named profiles that combine a display, an audio output and a microphone (e.g. Profile 1: Monitor 2, Audio output 1, Mic 2).
-6. **Gamepad support**: navigate and use the app with a controller, so the whole switch can be done from the couch.
+1. **X11 and Cinnamon support**: Cinnamon is the desktop of Linux Mint and still runs on X11 by default.
+2. **GNOME support**: the default desktop of Ubuntu and Fedora Workstation.
+3. **Microphone support**: switch the default input device alongside the output.
+4. **Saved profiles**: create, save and switch between named profiles that combine a display, an audio output and a microphone (e.g. Profile 1: Monitor 2, Audio output 1, Mic 2).
+5. **Gamepad support**: navigate and use the app with a controller, so the whole switch can be done from the couch.

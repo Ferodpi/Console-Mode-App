@@ -9,7 +9,7 @@ if __name__ == '__main__':
         print(index, get_display_name(monitor, index), monitor.width, f'{monitor.height}{marker}')
 
     print('\nSpeakers:')
-    speaker_options, speaker_map, current_speaker, _ = get_audio_devices()
+    speaker_options, speaker_map, current_speaker = get_audio_devices()
     for index, name in enumerate(speaker_options, start=1):
         marker = ' (current)' if name == current_speaker else ''
         print(index, name, f'[{speaker_map[name]}]{marker}')
