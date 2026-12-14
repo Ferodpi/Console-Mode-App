@@ -1,7 +1,7 @@
 # Built-in Python libraries:
 import ctypes
 import os
-import subprocess # Runs external calls (Steam, tasklist)
+import subprocess # Runs external calls (tasklist)
 import time # Waits for the screen layout to settle before moving Big Picture
 from functools import lru_cache
 
@@ -271,7 +271,10 @@ def set_speaker(speaker):
 
 def launch_steam():
     """Opens Steam Big Picture (Steam starts if it isn't running)"""
-    subprocess.run(['cmd', '/c', 'start', 'steam://open/bigpicture'])
+    try:
+        os.startfile('steam://open/bigpicture') # Opens the Steam link directly, so no console window flashes (cmd did in the .exe)
+    except OSError as error:
+        raise FileNotFoundError('steam') from error # Nothing handles steam:// links, so Steam isn't installed
 
 def close_bigPicture():
     """Closes Steam Big Picture, only if Steam is already running"""
@@ -284,7 +287,7 @@ def close_bigPicture():
     )
     if 'steam.exe' not in result.stdout.lower():
         return
-    subprocess.run(['cmd', '/c', 'start', 'steam://close/bigpicture'])
+    os.startfile('steam://close/bigpicture') # Same as above, no console window
 
 # Big Picture window (found, checked and moved with the Windows API):
 def _window_owner_name(hwnd):
