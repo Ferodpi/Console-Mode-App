@@ -109,3 +109,9 @@ Planned work, roughly in this order. The goal is to support the desktops and ses
 3. **Microphone support**: switch the default input device alongside the output.
 4. **Saved profiles**: create, save and switch between named profiles that combine a display, an audio output and a microphone (e.g. Profile 1: Monitor 2, Audio output 1, Mic 2).
 5. **Gamepad support**: navigate and use the app with a controller, so the whole switch can be done from the couch.
+
+## License
+
+Copyright (C) 2026 Ferodpi
+
+Console Mode App is free software, released under the GNU General Public License, version 3 only (GPL-3.0-only). See [LICENSE](LICENSE) for the full text.
