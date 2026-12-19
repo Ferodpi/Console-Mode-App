@@ -3,7 +3,7 @@
 ; The installer is saved in dist\ too.
 
 ; App info (change the version here for each release):
-#define AppName "Console Mode"
+#define AppName "Console Mode App"
 #define AppVersion "2.0.0"
 #define AppPublisher "Ferodpi"
 #define AppExe "Console Mode.exe"
@@ -18,11 +18,10 @@ AppPublisherURL=https://github.com/Ferodpi/Console-Mode-App
 ; Per-user install (no admin needed): goes to %LOCALAPPDATA%\Programs\Console Mode App
 PrivilegesRequired=lowest
 DefaultDirName={autopf}\Console Mode App
-DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 ; Output and icons:
 OutputDir=..\dist
-OutputBaseFilename=ConsoleMode-Setup-{#AppVersion}
+OutputBaseFilename=ConsoleModeApp-Setup-{#AppVersion}
 SetupIconFile=..\assets\icon.ico
 UninstallDisplayIcon={app}\{#AppExe}
 ; Big image on the Welcome and last pages, small icon top-right on the pages in between:
@@ -50,7 +49,7 @@ Source: "..\dist\Console Mode\*"; DestDir: "{app}"; Flags: ignoreversion recurse
 
 [Icons]
 ; Start menu shortcut, only if its checkbox was ticked:
-Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"; Check: WantStartMenuShortcut
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; Check: WantStartMenuShortcut
 ; Desktop shortcut, only if its checkbox was ticked:
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Check: WantDesktopShortcut
 

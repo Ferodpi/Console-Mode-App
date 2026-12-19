@@ -21,7 +21,7 @@ class MainWindow(ctk.CTk):
 
     def __init__(self, monitor_options, display_map, current_display, speaker_options, speaker_map, current_speaker):
         super().__init__(fg_color=COLORS['window'])
-        self.title('Console Mode')
+        self.title('Console Mode App')
         self.resizable(False, False)
         set_window_icon(self)
 
@@ -73,7 +73,7 @@ class MainWindow(ctk.CTk):
         create_option_row(options_card, 0, 'Remember choices', 'Load this setup next time you open the app', self.remember_var)
         options_divider = ctk.CTkFrame(options_card, height=2, fg_color=COLORS['card_border'], corner_radius=0)
         options_divider.grid(row=1, column=0, columnspan=2, sticky='ew', padx=18)
-        create_option_row(options_card, 2, 'Steam Big Picture', 'Opens Big Picture with Apply, closes it with Revert', self.steam_var)
+        create_option_row(options_card, 2, 'Steam Big Picture', "Opens Big Picture on the target screen, or moves it there if it's already open", self.steam_var)
 
         # Buttons:
         button_frame = ctk.CTkFrame(content, fg_color='transparent')
@@ -190,14 +190,16 @@ class MainWindow(ctk.CTk):
 
         # Big Picture logic:
         big_picture_decided = 'opened_big_picture' in self.revert_state or 'big_picture_display' in self.revert_state # Only the first change decides what Revert does
-        if display_result == 'failed':
+        if self.steam_var.get() == 'off':
+            pass # Option off: Big Picture is left alone, open or not
+        elif display_result == 'failed':
             # Don't open or move Big Picture onto a screen that couldn't be switched:
             if big_picture == 'open':
                 problems.append("Big Picture wasn't moved because the display couldn't be switched.")
-            elif self.steam_var.get() == 'on':
+            else:
                 problems.append("Big Picture wasn't opened because the display couldn't be switched.")
         elif big_picture == 'open':
-            # Already open: it follows the new screen, whether or not the Steam option is on (Keep current leaves it where it is)
+            # Already open: it follows the new screen (Keep current leaves it where it is)
             if display_result == 'switched' and big_picture_screen != target_display_id:
                 try:
                     backend.move_big_picture(target_display_id, wait_for_primary=True) # The target just became primary: wait for the layout to settle (Windows)
@@ -205,7 +207,7 @@ class MainWindow(ctk.CTk):
                         self.revert_state['big_picture_display'] = big_picture_screen # Revert moves it back there
                 except Exception as error:
                     problems.append(f"Big Picture couldn't be moved to the new screen: {error}")
-        elif self.steam_var.get() == 'on':
+        else:
             # With Keep current it opens on the screen that's in use right now:
             if run_steam_step(backend.launch_steam, "Steam wasn't found, so Big Picture couldn't be opened. Install Steam or turn off the Steam Big Picture option.", problems):
                 if big_picture == 'closed' and not big_picture_decided:

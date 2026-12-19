@@ -23,7 +23,7 @@ Notes:
 - The audio switch sets the new device as default for every role, including communications (e.g. Discord and calls), not only media.
 - Friendly monitor names come from Windows (WMI). Screens without one show as "Display 1", "Display 2"...
 - Only screens that are turned on and audio outputs that are active are listed.
-- If Big Picture is already open, 'Apply' finds Steam's window and moves it to the new screen, and 'Revert' moves it back.
+- With the Steam Big Picture option on and Big Picture already open, 'Apply' finds Steam's window and moves it to the new screen, and 'Revert' moves it back.
 
 #### If running from source:
 - Python 3.13 (or newer)
@@ -61,7 +61,7 @@ Every command that is not installed prints nothing.
 | `ddcutil` | Friendly monitor names. Without it the app falls back to "Display 1", "Display 2"... | No |
 
 Notes:
-- On KDE, Steam does not always open Big Picture on the primary display, so the app loads a temporary KWin script through D-Bus that moves the Big Picture window there. The script is unloaded after 3 minutes, on 'Revert', or when the app is closed, whichever comes first. While it is loaded, a Big Picture window that ends up on another monitor is sent back to the primary one. If Big Picture was already open before 'Apply', the app finds it through KWin's window search (only windows that belong to Steam count, so a browser tab called "Big Picture" is ignored), moves it to the new screen and remembers where it was, and 'Revert' runs a second one-shot script that sends it back there. Nothing is installed: the only files left behind are the scripts themselves, in `~/.cache/console_mode/`.
+- On KDE, Steam does not always open Big Picture on the primary display, so the app loads a temporary KWin script through D-Bus that moves the Big Picture window there. The script is unloaded after 3 minutes, on 'Revert', or when the app is closed, whichever comes first. While it is loaded, a Big Picture window that ends up on another monitor is sent back to the primary one. With the Steam Big Picture option on, if Big Picture was already open before 'Apply', the app finds it through KWin's window search (only windows that belong to Steam count, so a browser tab called "Big Picture" is ignored), moves it to the new screen and remembers where it was, and 'Revert' runs a second one-shot script that sends it back there. Nothing is installed: the only files left behind are the scripts themselves, in `~/.cache/console_mode/`.
 - Screens that are turned off in KDE's display settings, and audio outputs whose port is unplugged (e.g. an HDMI TV that is off), are not listed.
 - `ddcutil` needs the `i2c-dev` kernel module loaded and permission to access `/dev/i2c-*`. On many distributions this is already set up, on others it needs a udev rules package or adding your user to the `i2c` group.
 
@@ -82,8 +82,8 @@ python -m backend
 
 ## Usage
 - Launch the app and select your target gaming display and audio output. Each selector starts on 'Keep current', so 'Apply' only switches what you pick.
-- Toggle whether to remember your choices or auto-launch Steam. With 'Remember choices' on, 'Apply' saves your selection to `settings.json` in your settings folder (`%APPDATA%\Console Mode App` on Windows, `~/.config/Console Mode App` on Linux), so it works wherever the app is. Turning it off deletes that file right away. A `settings.json` left next to the app by an older version is moved there automatically. To remove the app completely, delete that folder too.
-- Click 'Apply' to switch hardware, then 'Revert' to go back to the setup you had before your first 'Apply'. If Big Picture is already open, 'Apply' moves it to the new screen (even with the Steam option off) and 'Revert' moves it back. If the display can't be switched, Big Picture is neither opened nor moved. 'Revert' is greyed out when there is nothing to undo, and it forgets everything when you close the app: after reopening it, pick your usual setup and click 'Apply' instead.
+- Toggle whether to remember your choices and whether 'Apply' opens Steam Big Picture (or moves it, if it's already open). With 'Remember choices' on, 'Apply' saves your selection to `settings.json` in your settings folder (`%APPDATA%\Console Mode App` on Windows, `~/.config/Console Mode App` on Linux), so it works wherever the app is. Turning it off deletes that file right away. A `settings.json` left next to the app by an older version is moved there automatically. To remove the app completely, delete that folder too.
+- Click 'Apply' to switch hardware, then 'Revert' to go back to the setup you had before your first 'Apply'. With the Steam Big Picture option on, 'Apply' opens Big Picture on the new screen, or moves it there if it's already open, and 'Revert' closes it or moves it back. With the option off, Big Picture is left alone. If the display can't be switched, Big Picture is neither opened nor moved. 'Revert' is greyed out when there is nothing to undo, and it forgets everything when you close the app: after reopening it, pick your usual setup and click 'Apply' instead.
 - If a display or audio device can't be switched (for example it was unplugged or renamed after the app opened), a popup tells you which one failed and why. Click 'Refresh devices' (top right) to update the device lists after plugging in or unplugging a screen or speaker; a short notice under the button shows how many devices were added and removed. A selected device that is no longer connected goes back to 'Keep current'.
 
 ## Features
@@ -102,13 +102,17 @@ python -m backend
 
 ## Roadmap
 
-Planned work, roughly in this order. The goal is to support the desktops and sessions used by the main gaming distributions: Ubuntu, CachyOS, Linux Mint, Fedora, openSUSE, Bazzite and Nobara.
+Planned work, roughly in this order. The goal is to support the desktops and sessions used by popular gaming distributions, like Ubuntu, CachyOS, Linux Mint, Fedora, openSUSE, Pop!_OS, Bazzite and Nobara, among others.
 
 1. **X11 and Cinnamon support**: Cinnamon is the desktop of Linux Mint and still runs on X11 by default.
 2. **GNOME support**: the default desktop of Ubuntu and Fedora Workstation.
 3. **Microphone support**: switch the default input device alongside the output.
 4. **Saved profiles**: create, save and switch between named profiles that combine a display, an audio output and a microphone (e.g. Profile 1: Monitor 2, Audio output 1, Mic 2).
 5. **Gamepad support**: navigate and use the app with a controller, so the whole switch can be done from the couch.
+
+## How it was built
+
+I wrote the first version of Console Mode App by hand, as a way to deepen my knowledge of Python. Later versions were built with the help of AI (Claude), and I reviewed and tested every change myself before it went in.
 
 ## License
 
